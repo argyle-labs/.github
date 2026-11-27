@@ -139,6 +139,8 @@ runs:
           echo "use_sccache=$use_sccache"
           echo "slot=$slot"
         } >> "$GITHUB_OUTPUT"
+        # Empty overrides a host ~/.cargo/config.toml rustc-wrapper; the build steps re-enable sccache.
+        echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
         echo "host=$ho/$ha target=$t native=$native prebaked=$prebaked sccache=$use_sccache slot=$slot"
 
     # rustup-init is a single no-retry download and the runner's egress to
