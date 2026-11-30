@@ -64,7 +64,13 @@ case "${1:-}" in
     ;;
   stats)
     flag=${SCCACHE_BYPASS_FLAG:-${RUNNER_TEMP:-/tmp}/sccache-bypass-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}}
-    if [ -e "$flag" ]; then
+    fired=false
+    for f in "$flag" ${RUNNER_TEMP:+"$RUNNER_TEMP/sccache-bypass"}; do
+      [ -e "$f" ] || continue
+      m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || m=0
+      [ "$m" -ge "${SCCACHE_BYPASS_SINCE:-0}" ] && fired=true
+    done
+    if [ "$fired" = true ]; then
       echo "::warning title=sccache stalled::sccache stalled and was bypassed; this job compiled uncached and its stats come from a fresh server."
       exit 0
     fi

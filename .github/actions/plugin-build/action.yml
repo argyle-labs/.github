@@ -476,6 +476,7 @@ runs:
       run: |
         set -euo pipefail
         [ "$USE_SCCACHE" = true ] && export RUSTC_WRAPPER="$GITHUB_ACTION_PATH/../sccache-guard/rustc-wrapper.sh"
+        SCCACHE_BYPASS_SINCE=$(date +%s); export SCCACHE_BYPASS_SINCE
         export t0=$SECONDS; trap 'echo "build|$((SECONDS - t0))|$?" >> "${RUNNER_TEMP:-/tmp}/plugin-build-phases"' EXIT
         if [ "$NATIVE" = "true" ]; then builder="cargo build"; else builder="cargo zigbuild"; fi
         bin_flags=""

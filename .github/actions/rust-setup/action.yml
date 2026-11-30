@@ -243,6 +243,7 @@ runs:
             echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
             echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
             echo "SCCACHE_ERROR_LOG=$err_log"
+            echo "SCCACHE_BYPASS_SINCE=$(date +%s)"
             if [ "$WRAP_CC" = true ]; then echo "CC=$GITHUB_ACTION_PATH/../sccache-guard/cc-wrapper.sh"; echo "CXX=$GITHUB_ACTION_PATH/../sccache-guard/cxx-wrapper.sh"; fi
           else
             # Empty overrides a host ~/.cargo/config.toml rustc-wrapper.

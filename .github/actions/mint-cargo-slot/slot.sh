@@ -154,6 +154,8 @@ inner() {
   echo "slot s$k: CARGO_TARGET_DIR=$slot sccache=$use_sccache port=$SCCACHE_SERVER_PORT nofile=$(ulimit -n)"
   t0=$SECONDS
   rc=0
+  SCCACHE_BYPASS_SINCE=$(date +%s)
+  export SCCACHE_BYPASS_SINCE
   if command -v caffeinate >/dev/null 2>&1; then
     caffeinate -i /bin/bash -euo pipefail -c "$SLOT_RUN" || rc=$?
   else
