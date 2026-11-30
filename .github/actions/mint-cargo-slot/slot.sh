@@ -98,6 +98,26 @@ inner() {
   if [ "$SLOT_SCCACHE" = true ]; then
     if command -v sccache >/dev/null 2>&1; then
       sccache --stop-server >/dev/null 2>&1 || true
+      # sccache picks S3 whenever SCCACHE_BUCKET is set, and inherited workflow env can't be removed via $GITHUB_ENV.
+      case "${SCCACHE_LOCAL_DIR:-}" in
+        /*)
+          unset SCCACHE_BUCKET SCCACHE_ENDPOINT SCCACHE_S3_USE_SSL SCCACHE_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+          local size="${SCCACHE_LOCAL_SIZE:-20G}" n u
+          # Every slot server shares the dir, so each gets an equal share of the total.
+          if [[ "$size" =~ ^([0-9]+)([KMGT]?)$ ]] && [ $((10#${BASH_REMATCH[1]})) -gt 0 ]; then
+            n=$((10#${BASH_REMATCH[1]})); u=${BASH_REMATCH[2]}
+            while [ $((n / SLOT_COUNT)) -lt 1 ] && [ -n "$u" ]; do
+              n=$((n * 1024))
+              case "$u" in T) u=G ;; G) u=M ;; M) u=K ;; K) u= ;; esac
+            done
+            size="$((n / SLOT_COUNT > 0 ? n / SLOT_COUNT : 1))$u"
+          else
+            echo "::warning title=sccache size unparseable::SCCACHE_LOCAL_SIZE=$size is not a positive <int>[KMGT]; each slot uses 5G."
+            size=5G
+          fi
+          export SCCACHE_DIR="$SCCACHE_LOCAL_DIR" SCCACHE_CACHE_SIZE="$size"
+          ;;
+      esac
       if [ -n "${SCCACHE_ERROR_LOG:-}" ]; then
         : > "$SCCACHE_ERROR_LOG" 2>/dev/null || true
       fi
@@ -121,8 +141,8 @@ inner() {
   else
     # Empty overrides a global ~/.cargo/config.toml rustc-wrapper.
     export RUSTC_WRAPPER=
-    case "${CC:-}" in "sccache "*) export CC="${CC#sccache }" ;; esac
-    case "${CXX:-}" in "sccache "*) export CXX="${CXX#sccache }" ;; esac
+    case "${CC:-}" in "sccache "*) export CC="${CC#sccache }" ;; */cc-wrapper.sh) export CC=cc ;; esac
+    case "${CXX:-}" in "sccache "*) export CXX="${CXX#sccache }" ;; */cxx-wrapper.sh) export CXX=c++ ;; esac
   fi
 
   # cargo re-uplifts a Fresh binary, so a missing one after the build means the
