@@ -126,8 +126,10 @@ runs:
         fi
         # sccache is installed per host below: x86_64-linux tarball, or the
         # macOS binary (Homebrew or the aarch64-apple-darwin tarball).
+        local_dir="${SCCACHE_LOCAL_DIR:-}"
+        case "$local_dir" in ""|/*) ;; *) echo "::warning title=sccache local dir ignored::SCCACHE_LOCAL_DIR=$SCCACHE_LOCAL_DIR is not an absolute path; using the default cache backend."; local_dir= ;; esac
         use_sccache=false
-        if [ -n "$SCCACHE_ACCESS_KEY" ] && [ -n "$SCCACHE_ENDPOINT" ]; then
+        if [ -n "$local_dir" ] || { [ -n "$SCCACHE_ACCESS_KEY" ] && [ -n "$SCCACHE_ENDPOINT" ]; }; then
           case "$ho/$ha" in Linux/x86_64|Darwin/arm64) use_sccache=true ;; esac
         fi
         # Native darwin on a macOS host builds in a mint-cargo-slot target dir.
@@ -324,13 +326,29 @@ runs:
         SLOT: ${{ steps.host.outputs.slot }}
       run: |
         set -uo pipefail
+        backend=s3
+        label=S3
+        local_dir="${SCCACHE_LOCAL_DIR:-}"
+        case "$local_dir" in ""|/*) ;; *) echo "::warning title=sccache local dir ignored::SCCACHE_LOCAL_DIR=$SCCACHE_LOCAL_DIR is not an absolute path; using the default cache backend."; local_dir= ;; esac
+        if [ -n "$local_dir" ]; then
+          backend=disk-local
+          label="local disk"
+          unset SCCACHE_BUCKET SCCACHE_ENDPOINT SCCACHE_S3_USE_SSL SCCACHE_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+          mkdir -p "$local_dir"
+          export SCCACHE_DIR="$local_dir" SCCACHE_CACHE_SIZE="${SCCACHE_LOCAL_SIZE:-20G}"
+        fi
         {
-          echo "SCCACHE_BUCKET=$SCCACHE_BUCKET"
-          echo "SCCACHE_ENDPOINT=$SCCACHE_ENDPOINT"
-          echo "SCCACHE_S3_USE_SSL=false"
-          echo "SCCACHE_REGION=$SCCACHE_REGION"
-          echo "AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID"
-          echo "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY"
+          if [ "$backend" = s3 ]; then
+            echo "SCCACHE_BUCKET=$SCCACHE_BUCKET"
+            echo "SCCACHE_ENDPOINT=$SCCACHE_ENDPOINT"
+            echo "SCCACHE_S3_USE_SSL=false"
+            echo "SCCACHE_REGION=$SCCACHE_REGION"
+            echo "AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID"
+            echo "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY"
+          else
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+          fi
           echo "SCCACHE_IDLE_TIMEOUT=0"
           echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
           echo "SCCACHE_ERROR_LOG=${RUNNER_TEMP:-/tmp}/sccache-error.log"
@@ -338,20 +356,28 @@ runs:
         # The slot build starts its own server on a per-slot port and falls back
         # to an uncached build itself.
         if [ "$SLOT" = true ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-        export SCCACHE_S3_USE_SSL=false SCCACHE_IDLE_TIMEOUT=0 \
+        if [ "$backend" = s3 ]; then export SCCACHE_S3_USE_SSL=false; fi
+        export SCCACHE_IDLE_TIMEOUT=0 \
           SCCACHE_IGNORE_SERVER_IO_ERROR=1 SCCACHE_ERROR_LOG="${RUNNER_TEMP:-/tmp}/sccache-error.log"
         # macOS has no coreutils `timeout` unless Homebrew's gtimeout is present.
         to=$(command -v timeout || command -v gtimeout || true)
-        # mint is a persistent host and IDLE_TIMEOUT=0 never lets a server exit;
-        # a leftover one would hold the port with another job's config.
-        if [ "$(uname -s)" = Darwin ]; then sccache --stop-server >/dev/null 2>&1 || true; fi
         # A failed write check leaves sccache up but READ-ONLY, reported only in this append-only log.
         : > "$SCCACHE_ERROR_LOG" 2>/dev/null || true
-        if ${to:+$to 60} sccache --start-server; then
+        # mint is a persistent host shared with other jobs' and the operator's servers,
+        # so this job runs its own on a free port; the final step stops only that one.
+        start_server() {
+          if [ "$(uname -s)" = Darwin ] || [ "$backend" = disk-local ]; then
+            port=$(/bin/bash "$GITHUB_ACTION_PATH/../sccache-guard/start.sh") \
+              && export SCCACHE_SERVER_PORT="$port" && echo "SCCACHE_SERVER_PORT=$port" >> "$GITHUB_ENV"
+          else
+            ${to:+$to 60} sccache --start-server
+          fi
+        }
+        if start_server; then
           echo "ok=true" >> "$GITHUB_OUTPUT"
           /bin/bash "$GITHUB_ACTION_PATH/../sccache-guard/guard.sh" errlog "$SCCACHE_ERROR_LOG" || exit 1
         else
-          echo "::warning title=sccache unavailable::sccache server did not start against the S3 cache backend; building UNCACHED. $(tail -n 5 "$SCCACHE_ERROR_LOG" 2>/dev/null | tr '\n' ' ')"
+          echo "::warning title=sccache unavailable::sccache server did not start against the $label cache backend; building UNCACHED. $(tail -n 5 "$SCCACHE_ERROR_LOG" 2>/dev/null | tr '\n' ' ')"
           echo "ok=false" >> "$GITHUB_OUTPUT"
         fi
 
@@ -378,8 +404,8 @@ runs:
             echo "OPENSSL_DIR=$ssl"
           fi
           if [ "$SCCACHE_OK" = "true" ]; then
-            echo "CC=sccache cc"
-            echo "CXX=sccache c++"
+            echo "CC=$GITHUB_ACTION_PATH/../sccache-guard/cc-wrapper.sh"
+            echo "CXX=$GITHUB_ACTION_PATH/../sccache-guard/cxx-wrapper.sh"
           fi
         } >> "$GITHUB_ENV"
 
@@ -580,8 +606,8 @@ runs:
           /bin/bash "$GITHUB_ACTION_PATH/../sccache-guard/guard.sh" stats || exit 1
         fi
 
-    - name: Stop sccache server (persistent macOS host)
-      if: ${{ always() && runner.os == 'macOS' && steps.host.outputs.slot != 'true' }}
+    - name: Stop this job's sccache server
+      if: ${{ always() && env.SCCACHE_SERVER_PORT != '' && steps.host.outputs.slot != 'true' }}
       shell: bash
       run: sccache --stop-server >/dev/null 2>&1 || true
 

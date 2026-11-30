@@ -3,6 +3,7 @@ set -uo pipefail
 limit=${SCCACHE_WRAP_TIMEOUT:-1800}
 flag=${SCCACHE_BYPASS_FLAG:-${RUNNER_TEMP:-/tmp}/sccache-bypass-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}}
 [ -e "$flag" ] && exec "$@"
+case "${SCCACHE_LOCAL_DIR:-}" in /*) unset SCCACHE_BUCKET SCCACHE_ENDPOINT SCCACHE_S3_USE_SSL SCCACHE_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY ;; esac
 sccache "$@" &
 pid=$!
 (

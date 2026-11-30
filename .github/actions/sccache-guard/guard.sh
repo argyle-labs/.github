@@ -33,7 +33,7 @@ s3_cause() {
 
 readonly_fail() {
   cause=$(s3_cause "${log:-}")
-  msg="sccache cache is READ-ONLY: $1; the cache will not fill. ${cause:+Last S3 errors: $cause}"
+  msg="sccache cache is READ-ONLY: $1; the cache will not fill. ${cause:+Last sccache errors: $cause}"
   msg=${msg% }
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "**$msg**" >> "$GITHUB_STEP_SUMMARY"
