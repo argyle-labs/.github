@@ -4,7 +4,10 @@ set -euo pipefail
 allow=${ALLOW:-$'orca-plugin-toolkit\norca-plugin-toolkit-build'}
 allow_json=$(jq -Rn '[inputs | gsub("^\\s+|\\s+$"; "") | select(length > 0)]' <<< "$allow")
 
-meta=$(cargo metadata --no-deps --format-version 1)
+if ! meta=$(cargo metadata --no-deps --format-version 1); then
+  echo "::error title=Plugin deps policy::cargo metadata failed: the workspace manifest did not load. The \`gitea\` registry must be configured (CARGO_REGISTRIES_GITEA_INDEX or .cargo/config.toml)."
+  exit 1
+fi
 bad=$(jq -r --argjson allow "$allow_json" '
   .packages[] as $p
   | $p.dependencies[]

@@ -21,4 +21,12 @@ else
   if grep -qF "orca-local" <<< "$out"; then echo "FAIL: flagged a path dep" >&2; fail=1; else echo "ok: path dep allowed"; fi
 fi
 
+if out=$(cd "$here/fixtures/pass" && CARGO_REGISTRIES_GITEA_INDEX='' bash "$here/check.sh" 2>&1); then
+  echo "FAIL: unconfigured registry passed" >&2; fail=1
+elif grep -qF '::error title=Plugin deps policy::cargo metadata failed' <<< "$out"; then
+  echo "ok: metadata failure annotated"
+else
+  echo "FAIL: no metadata error annotation in: $out" >&2; fail=1
+fi
+
 exit "$fail"
