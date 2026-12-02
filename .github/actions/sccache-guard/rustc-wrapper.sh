@@ -114,7 +114,7 @@ watch() {
 }
 
 pid='' dog='' stopper='' buf=''
-# shellcheck disable=SC2329
+# shellcheck disable=SC2317,SC2329  # invoked via trap
 cleanup() {
   # shellcheck disable=SC2086
   kill $pid $dog $stopper 2>/dev/null
