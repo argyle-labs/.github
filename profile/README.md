@@ -118,6 +118,7 @@ Every plugin registers with orca through one generic surface — `service.*` (`l
 <tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/lmstudio/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/lmstudio">lmstudio</a></td><td>LM Studio local LLM runner — orca service-backend</td></tr>
 <tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/mcp/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/mcp">mcp</a></td><td>Federates MCP servers (stdio + HTTP/SSE) into orca's tool surface — an MCP client</td></tr>
 <tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/ollama/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/ollama">ollama</a></td><td>Local LLM runner — orca service-backend</td></tr>
+<tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/pi/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/pi">pi</a></td><td>pi coding agent — orca service-backend</td></tr>
 <tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/whisper-ai/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/whisper-ai">whisper-ai</a></td><td>Whisper speech-to-text (ASR webservice) — orca service-backend</td></tr>
 </tbody>
 </table>
