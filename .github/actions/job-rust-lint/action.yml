@@ -60,6 +60,10 @@ inputs:
     description: 'rust-setup `drop-cargo-config`.'
     required: false
     default: "true"
+  deps-policy-allow:
+    description: 'plugin-deps-policy `allow`: permitted orca-* registry/git packages, one per line. Empty allows only the toolkit seam crates.'
+    required: false
+    default: ""
   sccache-endpoint:
     description: 'S3 cache host:port for sccache and the pass cache (pass `vars.SCCACHE_ENDPOINT`).'
     required: false
@@ -108,6 +112,8 @@ runs:
     - name: Plugin deps policy
       if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/plugin-deps-policy@main
+      with:
+        allow: ${{ inputs.deps-policy-allow }}
     - name: Lint configs
       id: cfg
       if: ${{ !cancelled() }}

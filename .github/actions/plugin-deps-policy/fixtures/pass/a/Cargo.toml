@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 toolkit = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-plugin-toolkit" }
 serde = "1"
+orca-unrelated = "1"
 
 [build-dependencies]
 plugin-toolkit-build = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-plugin-toolkit-build" }

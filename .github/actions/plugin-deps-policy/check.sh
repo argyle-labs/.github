@@ -9,7 +9,8 @@ bad=$(jq -r --argjson allow "$allow_json" '
   .packages[] as $p
   | $p.dependencies[]
   | select(.name | startswith("orca-"))
-  | select(.path == null)
+  | select(.path == null and .source != null)
+  | select(.source | test("crates\\.io-index|index\\.crates\\.io") | not)
   | select(.name as $n | $allow | index($n) | not)
   | [$p.name, $p.manifest_path, .name, (.kind // "normal"), .req] | @tsv
 ' <<< "$meta" | sort -u)

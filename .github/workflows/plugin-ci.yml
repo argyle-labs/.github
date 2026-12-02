@@ -57,6 +57,13 @@ on:
         required: false
         type: string
         default: ubuntu-latest
+      deps-policy-allow:
+        description: >-
+          plugin-deps-policy `allow`: permitted orca-* registry/git packages,
+          one per line. Empty (default) allows only the toolkit seam crates.
+        required: false
+        type: string
+        default: ''
 
 env:
   # orca declares sibling deps with `registry = "gitea"`; cargo needs it defined.
@@ -127,6 +134,8 @@ jobs:
 
       - name: Plugin deps policy
         uses: argyle-labs/.github/.github/actions/plugin-deps-policy@main
+        with:
+          allow: ${{ inputs.deps-policy-allow }}
 
       # A lock generated under the local path patch records orca crates with no
       # `source`, so CI silently re-resolves against whatever orca main is at
