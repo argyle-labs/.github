@@ -110,6 +110,19 @@ fails absent-404
 publish orca-plugin-toolkit-build 0.2.1-rc.47! 0.2.1!
 fails all-yanked
 
+publish orca-plugin-toolkit-build 0.2.1-rc.47
+dir=$(fixture build-lags)
+(cd "$dir" && GITHUB_OUTPUT="$root/out" /bin/bash "$script" >"$root/err" 2>&1) && rc=0 || rc=$?
+is 'build-lags: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+is 'build-lags: lockstep error' "$(grep -c 'orca-plugin-toolkit-build has no published (non-yanked) 0.2.1 ' "$root/err")" 1
+is 'build-lags: no cargo calls' "$(cat "$CARGO_LOG")" ''
+
+dir=$(fixture toolkit-only 'plugin-toolkit = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-plugin-toolkit" }')
+sed -i.bak '/orca-plugin-toolkit-build/,+2d' "$dir/Cargo.lock"
+run "$dir" && rc=0 || rc=$?
+is 'toolkit-only: exit 0' "$rc" 0
+is 'toolkit-only: versions' "$(cat "$root/out")" 'versions=orca-plugin-toolkit@0.2.1'
+
 publish orca-plugin-toolkit-build 0.2.1
 fails no-requirement '[dependencies]
 serde = "1"'
@@ -122,13 +135,13 @@ rejects() {
   is "$name: non-semver error" "$(grep -c 'non-semver version' "$root/err")" 1
 }
 
-publish orca-plugin-toolkit-build '0.2.1-rc.1\nx'
+publish orca-plugin-toolkit '0.2.1-rc.1\nx'
 rejects newline-version
 
-publish orca-plugin-toolkit-build '0.2.1-rc.1;rm -rf /'
+publish orca-plugin-toolkit '0.2.1-rc.1;rm -rf /'
 rejects semicolon-version
 
-publish orca-plugin-toolkit-build 0.2.1
+publish orca-plugin-toolkit 0.2.1
 EXTRA_LOCK=orca-plugin-toolkit fails duplicate-lock-entries
 
 CARGO_FAIL="error: package ID specification did not match any packages" fails non-transient-cargo-error

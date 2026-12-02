@@ -67,8 +67,15 @@ manifests=()
 while IFS= read -r f; do manifests+=("$f"); done < <(git ls-files -- '*Cargo.toml' 2>/dev/null)
 [ "${#manifests[@]}" -gt 0 ] || while IFS= read -r f; do manifests+=("$f"); done < <(find . -name Cargo.toml -not -path './target/*')
 
+published() {
+  local index=${1#sparse+} name=$2
+  index=${index%/}
+  curl -fsSL --retry 3 --retry-all-errors --max-time 30 "$index/${name:0:2}/${name:2:2}/$name" | jq -r 'select(.yanked | not) | .vers'
+}
+
 pins=()
 plain=()
+v=""
 for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
   found=(); while IFS= read -r e; do found+=("$e"); done < <(entries "$p")
   [ "${#found[@]}" -le 1 ] || { echo "::error::Cargo.lock has ${#found[@]} entries for $p (${found[*]}); expected one"; exit 1; }
@@ -77,8 +84,14 @@ for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
   case "$src" in
     -) echo "$p: workspace member or path dependency; skipping" ;;
     sparse+*)
-      v=$(INDEX_URL=$src /bin/bash "$here/../crate-latest/latest.sh" "$p") || { echo "::error::index lookup for $p failed ($src)"; exit 1; }
-      [ -n "$v" ] || { echo "::error::no published (non-yanked) version of $p in $src"; exit 1; }
+      if [ -z "$v" ]; then
+        v=$(INDEX_URL=$src /bin/bash "$here/../crate-latest/latest.sh" orca-plugin-toolkit) || { echo "::error::index lookup for orca-plugin-toolkit failed ($src)"; exit 1; }
+        [ -n "$v" ] || { echo "::error::no published (non-yanked) version of orca-plugin-toolkit in $src"; exit 1; }
+      fi
+      if [ "$p" != orca-plugin-toolkit ]; then
+        vers=$(published "$src" "$p") || { echo "::error::index lookup for $p failed ($src)"; exit 1; }
+        grep -qxF -- "$v" <<< "$vers" || { echo "::error title=toolkit lockstep::$p has no published (non-yanked) $v in $src; orca-plugin-toolkit and $p are pinned to the same version"; exit 1; }
+      fi
       n=$(pin "$p" "$v")
       [ "$n" -gt 0 ] || { echo "::error::no manifest requirement for $p was rewritten to =$v"; exit 1; }
       pins+=("$p@$v")
