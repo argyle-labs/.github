@@ -1,3 +1,6 @@
 [workspace]
 members = ["a", "b"]
 resolver = "2"
+
+[workspace.dependencies]
+core = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-core" }

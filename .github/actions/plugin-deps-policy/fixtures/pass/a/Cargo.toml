@@ -8,6 +8,9 @@ toolkit = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-plugi
 serde = "1"
 orca-unrelated = "1"
 
+[target.'cfg(unix)'.dependencies]
+orca-plugin-toolkit = { workspace = true }
+
 [build-dependencies]
 plugin-toolkit-build = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-plugin-toolkit-build" }
 
