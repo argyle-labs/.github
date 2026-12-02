@@ -1,6 +1,6 @@
 name: CI job — rust lint
 description: >
-  The whole `lint` job. Always: repo `scripts` and actionlint. For crates
+  The whole `lint` job. Always: repo `scripts`, actionlint and the plugin deps policy. For crates
   without a lint pass for their crate hash (crate-select: changed crates plus
   their reverse dependents): fmt, clippy on just those crates, the cargo-hakari
   workspace-hack check, `cargo-checks`, publishable-crate packaging and
@@ -105,6 +105,9 @@ runs:
     - name: actionlint
       if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/actionlint@main
+    - name: Plugin deps policy
+      if: ${{ !cancelled() }}
+      uses: argyle-labs/.github/.github/actions/plugin-deps-policy@main
     - name: Lint configs
       id: cfg
       if: ${{ !cancelled() }}

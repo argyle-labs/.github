@@ -1,0 +1,31 @@
+name: Plugin deps policy
+description: >
+  Plugins link only the toolkit seam. Fails when a workspace member declares a
+  non-path dependency (normal, build or dev) on an `orca-*` crate other than
+  `orca-plugin-toolkit` and `orca-plugin-toolkit-build`: the release step pins
+  the toolkit to an exact version, and a core crate with its own prerelease
+  range stops resolving against it. Path dependencies (orca's own workspace)
+  are not checked.
+
+inputs:
+  working-directory:
+    description: 'Directory holding the workspace Cargo.toml.'
+    required: false
+    default: "."
+  allow:
+    description: 'Allowed orca-* package names, one per line.'
+    required: false
+    default: |
+      orca-plugin-toolkit
+      orca-plugin-toolkit-build
+
+runs:
+  using: composite
+  steps:
+    - name: Plugin deps policy
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ALLOW: ${{ inputs.allow }}
+        CARGO_REGISTRIES_GITEA_INDEX: ${{ env.CARGO_REGISTRIES_GITEA_INDEX || 'sparse+https://gitea.scottkey.me/api/packages/argyle-labs/cargo/' }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"

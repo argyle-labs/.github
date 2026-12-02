@@ -1,0 +1,16 @@
+[package]
+name = "plugin-a"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+toolkit = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-plugin-toolkit" }
+contract = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-contract", default-features = false }
+derive = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-derive" }
+orca-local = { path = "../b", package = "orca-local" }
+
+[build-dependencies]
+openapi = { version = ">=0.2.1-rc.47", registry = "gitea", package = "orca-openapi" }
+
+[dev-dependencies]
+orca-utils = { version = "0.2", registry = "gitea" }

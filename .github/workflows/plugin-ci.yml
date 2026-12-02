@@ -2,7 +2,7 @@ name: CI
 
 # Deprecated PR gate for orca subprocess plugins; existing callers migrate to
 # the job actions (templates/plugin-ci-rust*.yml) and no new callers are added.
-# Checks fmt, clippy and tests only. Binaries are built by plugin-release.yml,
+# Checks the plugin deps policy, fmt, clippy and tests only. Binaries are built by plugin-release.yml,
 # which a caller reaches only through a manual workflow_dispatch; Gitea ignores `jobs.<id>.environment` (no reviewer
 # protection), so that dispatch is the approval gate.
 #
@@ -124,6 +124,9 @@ jobs:
 
       - name: Drop local-dev cargo patch
         run: rm -f .cargo/config.toml
+
+      - name: Plugin deps policy
+        uses: argyle-labs/.github/.github/actions/plugin-deps-policy@main
 
       # A lock generated under the local path patch records orca crates with no
       # `source`, so CI silently re-resolves against whatever orca main is at
