@@ -103,4 +103,105 @@ else
   fail=1
 fi
 
+wrap="$(dirname "$script")/rustc-wrapper.sh"
+mkdir -p "$work/wbin" "$work/tgt"
+cat > "$work/wbin/sccache" <<'T'
+#!/bin/bash
+[ "${1:-}" = --stop-server ] && exit 0
+echo cached >> "$WORK/sccache-calls"
+[ "${HANG:-}" = 2 ] && sleep 3
+[ "${HANG:-}" = 3 ] && { trap '' TERM; sleep 30; }
+[ "${HANG:-}" = 4 ] && exec sleep 30
+if [ "${HANG:-}" = 1 ]; then echo '{"artifact":"x.rmeta"}' >&2; sleep 30; fi
+exec "$@"
+T
+cat > "$work/wbin/fakerustc" <<'T'
+#!/bin/bash
+echo ran >> "$WORK/runs"
+echo '{"artifact":"x.rmeta"}' >&2
+T
+chmod +x "$work/wbin/sccache" "$work/wbin/fakerustc"
+ln -sf "$(command -v perl)" "$work/wbin/rustc"
+now=$(date +%s)
+wrun() {
+  local rt=$1; shift
+  rm -f "$work/runs" "$work/sccache-calls"
+  mkdir -p "$rt"
+  env PATH="$work/wbin:$PATH" WORK="$work" RUNNER_TEMP="$rt" GITHUB_RUN_ID=4242 GITHUB_RUN_ATTEMPT=1 GITHUB_JOB=build \
+    GITHUB_STEP_SUMMARY='' CARGO_TARGET_DIR="$work/tgt" SCCACHE_BYPASS_SINCE="$now" "$@"
+}
+check() {
+  if [ "$2" -eq 0 ]; then echo "ok: $1"; else echo "FAIL: $1" >&2; fail=1; fi
+}
+lines() { [ -e "$1" ] && wc -l < "$1" | tr -d ' ' || echo 0; }
+
+err=$(wrun "$work/rt1" HANG=1 SCCACHE_WRAP_TIMEOUT=1 bash "$wrap" fakerustc 2>&1 >/dev/null)
+if [ "$(grep -c artifact <<< "$err")" = 1 ] && [ "$(lines "$work/runs")" = 1 ]; then r=0; else r=1; fi; check "killed client's output is not replayed" "$r"
+
+flag="$work/rt2/sccache-bypass-4242-1-build"
+mkdir -p "$work/rt2" && : > "$flag" && touch -t 202001010000 "$flag"
+wrun "$work/rt2" bash "$wrap" fakerustc 2>/dev/null
+if [ "$(lines "$work/sccache-calls")" = 1 ]; then r=0; else r=1; fi; check "stale run-attempt-job flag ignored" "$r"
+
+mkdir -p "$work/rt3" && : > "$work/rt3/sccache-bypass" && touch -t 202001010000 "$work/rt3/sccache-bypass"
+wrun "$work/rt3" bash "$wrap" fakerustc 2>/dev/null
+if [ "$(lines "$work/sccache-calls")" = 1 ]; then r=0; else r=1; fi; check "stale fixed-name flag ignored" "$r"
+
+: > "$work/rt3/sccache-bypass"
+wrun "$work/rt3" SCCACHE_BYPASS_SINCE=$((now - 5)) bash "$wrap" fakerustc 2>/dev/null
+if [ "$(lines "$work/sccache-calls")" = 0 ] && [ "$(lines "$work/runs")" = 1 ]; then r=0; else r=1; fi; check "fresh fixed-name flag bypasses sccache" "$r"
+
+mkdir -p "$work/rt4" && echo 1111 > "$work/rt4/sccache-wrap.job"
+wrun "$work/rt5" bash "$wrap" fakerustc 2>/dev/null
+wrun "$work/rt4" bash "$wrap" fakerustc 2>/dev/null
+if [ "$(cat "$work/rt5/sccache-wrap.job")" = 4242:1 ] && [ "$(cat "$work/rt4/sccache-wrap.job")" = 1111 ]; then r=0; else r=1; fi; check "job id written once" "$r"
+
+# shellcheck disable=SC2016
+burn='my $t = time; 1 while time - $t < 3'
+wrun "$work/rt6" SCCACHE_WRAP_BEAT=1 bash "$wrap" rustc -e "$burn" "$work/tgt" 2>/dev/null
+if [ -e "$work/rt6/sccache-wrap.alive" ]; then r=0; else r=1; fi; check "heartbeat while rustc burns CPU" "$r"
+wrun "$work/rt7" HANG=2 SCCACHE_WRAP_BEAT=1 bash "$wrap" fakerustc 2>/dev/null
+if [ ! -e "$work/rt7/sccache-wrap.alive" ]; then r=0; else r=1; fi; check "no heartbeat while sccache waits without compiling" "$r"
+wrun "$work/rt9" SCCACHE_WRAP_BEAT=1 bash "$wrap" rustc -e "${burn/< 3/< 5}" "$work/tgt" 2>/dev/null &
+long=$!
+for ((i = 0; i < 40; i++)); do [ -e "$work/rt9/sccache-wrap.alive" ] && break; sleep 0.1; done
+rm -f "$work/rt9/sccache-wrap.alive"
+wait "$long"
+if [ -e "$work/rt9/sccache-wrap.alive" ]; then r=0; else r=1; fi; check "one long rustc keeps refreshing the heartbeat" "$r"
+out=$(printf 'fn main() {}' | wrun "$work/rt10" bash "$wrap" cat 2>/dev/null)
+if [ "$out" = 'fn main() {}' ]; then r=0; else r=1; fi; check "stdin reaches a cached compile" "$r"
+mkdir -p "$work/rt11" && : > "$work/rt11/sccache-bypass"
+out=$(printf 'fn main() {}' | wrun "$work/rt11" SCCACHE_BYPASS_SINCE=$((now - 5)) bash "$wrap" cat 2>/dev/null)
+if [ "$out" = 'fn main() {}' ]; then r=0; else r=1; fi; check "stdin reaches a bypassed compile" "$r"
+
+mkdir -p "$work/rt12"
+(exec env PATH="$work/wbin:$PATH" WORK="$work" RUNNER_TEMP="$work/rt12" HANG=4 bash "$wrap" fakerustc 2>/dev/null) &
+w=$!
+for ((i = 0; i < 50; i++)); do ls "$work/rt12"/sccache-wrap.?????? >/dev/null 2>&1 && break; sleep 0.1; done
+sleep 0.3
+client=$(pgrep -P "$w" | head -1)
+kill -TERM "$w"
+rc=0; wait "$w" || rc=$?
+sleep 0.2
+if [ "$rc" = 143 ] && ! ls "$work/rt12"/sccache-wrap.?????? >/dev/null 2>&1 && ! kill -0 "${client:-0}" 2>/dev/null; then r=0; else r=1; fi
+check "TERM kills the client and removes buffers" "$r"
+
+s0=$SECONDS
+wrun "$work/rt13" HANG=3 SCCACHE_WRAP_TIMEOUT=1 SCCACHE_WRAP_KILL_GRACE=1 bash "$wrap" fakerustc 2>/dev/null
+if [ "$(lines "$work/runs")" = 1 ] && [ $((SECONDS - s0)) -lt 10 ]; then r=0; else r=1; fi
+check "client ignoring TERM is killed and the unit re-runs" "$r"
+
+mkdir -p "$work/nops"
+printf '#!/bin/bash\nexit 1\n' > "$work/nops/ps" && chmod +x "$work/nops/ps"
+mkdir -p "$work/rt14" && : > "$work/rt14/sccache-bypass" && : > "$work/sum14"
+for _ in 1 2; do
+  wrun "$work/rt14" PATH="$work/nops:$work/wbin:$PATH" GITHUB_STEP_SUMMARY="$work/sum14" bash "$wrap" fakerustc 2>>"$work/err14" >/dev/null
+done
+if [ "$(grep -c 'title=sccache bypass::ps with -o is unavailable' "$work/err14")" = 1 ] && grep -q 'sccache bypass' "$work/sum14"; then r=0; else r=1; fi
+check "missing ps -o warns once, to the log and the summary" "$r"
+
+mkdir -p "$work/rt8/sccache-wrap.lock" && touch -t 203001010000 "$work/rt8/sccache-wrap.lock"
+wrun "$work/rt8" SCCACHE_WRAP_BEAT=1 bash "$wrap" rustc -e "$burn" "$work/tgt" 2>/dev/null
+if [ ! -e "$work/rt8/sccache-wrap.alive" ]; then r=0; else r=1; fi; check "held lock suppresses the heartbeat" "$r"
+
 exit "$fail"
