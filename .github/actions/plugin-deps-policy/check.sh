@@ -15,14 +15,14 @@ bad=$(jq -r --argjson allow "$allow_json" '
   | select(.path == null and .source != null)
   | select(.source | test("crates\\.io-index|index\\.crates\\.io") | not)
   | select(.name as $n | $allow | index($n) | not)
-  | [$p.name, $p.manifest_path, .name, (.kind // "normal"), .req] | @tsv
+  | [$p.name, $p.manifest_path, .name, (.kind // "normal"), .req, (.rename // .name), (.target // "")] | @tsv
 ' <<< "$meta" | sort -u)
 
 if [ -z "$bad" ]; then
   echo "plugin deps policy: only toolkit seam crates linked"
   exit 0
 fi
-while IFS=$'\t' read -r pkg manifest dep kind req; do
-  echo "::error file=${manifest#"$PWD/"},title=Plugin links orca core crate::$pkg has a $kind dependency on $dep ($req); plugins link only orca-plugin-toolkit (and orca-plugin-toolkit-build) — use the toolkit re-export instead"
+while IFS=$'\t' read -r pkg manifest dep kind req key target; do
+  echo "::error file=${manifest#"$PWD/"},title=Plugin links orca core crate::$pkg has a $kind dependency on $dep ($req) as \`$key\`${target:+ for target \`$target\`}; plugins link only orca-plugin-toolkit (and orca-plugin-toolkit-build) — use the toolkit re-export instead"
 done <<< "$bad"
 exit 1

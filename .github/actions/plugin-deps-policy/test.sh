@@ -14,7 +14,7 @@ fi
 if out=$(cd "$here/fixtures/fail" && bash "$here/check.sh" 2>&1); then
   echo "FAIL: fail fixture passed" >&2; fail=1
 else
-  for want in "orca-contract (>=0.2.1-rc.47)" "normal dependency on orca-derive" "build dependency on orca-openapi" "dev dependency on orca-utils"; do
+  for want in "orca-contract (>=0.2.1-rc.47)" "normal dependency on orca-derive" "build dependency on orca-openapi" "dev dependency on orca-utils" "orca-derive (>=0.2.1-rc.47) as \`derive\`"; do
     if grep -qF -- "$want" <<< "$out"; then echo "ok: flags $want"; else echo "FAIL: missing '$want' in: $out" >&2; fail=1; fi
   done
   if grep -qF "on orca-plugin-toolkit" <<< "$out"; then echo "FAIL: flagged the toolkit" >&2; fail=1; else echo "ok: toolkit allowed"; fi
