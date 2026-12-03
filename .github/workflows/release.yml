@@ -699,9 +699,8 @@ jobs:
         with:
           gitea-token: ${{ secrets.ORCA_RELEASE_TOKEN }}
           tag: ${{ needs.version.outputs.tag }}
-          # Land the tag on the version-bump commit (empty for the draft → the
-          # publish action falls back to its default branch HEAD, as before).
-          target-commitish: ${{ steps.bump.outputs.sha }}
+          # Drafts skip the bump, so they pin the built commit instead.
+          target-commitish: ${{ steps.bump.outputs.sha || github.sha }}
           name: ${{ needs.version.outputs.rel-name }}
           body: ${{ inputs.notes }}
           prerelease: ${{ needs.version.outputs.prerelease }}
