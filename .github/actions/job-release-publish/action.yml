@@ -142,20 +142,34 @@ runs:
         REL_VERSION: ${{ steps.rel.outputs.version }}
         TAG: ${{ steps.rel.outputs.tag }}
         REF_NAME: ${{ github.ref_name }}
+        BUILT_SHA: ${{ github.sha }}
       run: |
         set -euo pipefail
+        case "$GITHUB_REF" in
+          refs/heads/*) ;;
+          *) echo "::error::release must run from a branch, got ${GITHUB_REF}"; exit 1 ;;
+        esac
         git config user.name  "orca-release-bot"
         git config user.email "release-bot@argyle-labs.local"
-        git add Cargo.toml Cargo.lock
-        if git diff --cached --quiet; then
-          echo "committed version already ${REL_VERSION} — nothing to commit"
+        git fetch --depth=2 origin "refs/heads/${REF_NAME}"
+        tip="$(git rev-parse FETCH_HEAD)"
+        tip_version="$(git show FETCH_HEAD:Cargo.toml | grep -m1 '^version = ' | sed 's/version = "\(.*\)"/\1/' || true)"
+        if [ "$(git rev-parse FETCH_HEAD^ 2>/dev/null || true)" = "$BUILT_SHA" ] && [ "$tip_version" = "$REL_VERSION" ]; then
+          echo "bump to ${REL_VERSION} already on ${REF_NAME} at ${tip}"
+          sha="$tip"
         else
-          git commit -m "chore: release ${TAG}"
-          git push origin "HEAD:refs/heads/${REF_NAME}" ||
-            { echo "::error::${REF_NAME} moved during the release; the bump would not sit on the built commit. Re-run the release."; exit 1; }
+          git add Cargo.toml Cargo.lock
+          if git diff --cached --quiet; then
+            echo "committed version already ${REL_VERSION} — nothing to commit"
+          else
+            git commit -m "chore: release ${TAG}"
+            git push origin "HEAD:refs/heads/${REF_NAME}" ||
+              { echo "::error::${REF_NAME} moved since this run started (built ${BUILT_SHA}, branch is now ${tip}). Start a new release run from the current ${REF_NAME}; re-running this run cannot succeed."; exit 1; }
+          fi
+          sha="$(git rev-parse HEAD)"
         fi
-        echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-        echo "→ tag ${TAG} will point at $(git rev-parse HEAD)"
+        echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+        echo "→ tag ${TAG} will point at ${sha}"
     - name: Publish to Gitea (publish-gitea)
       uses: argyle-labs/.github/.github/actions/publish-gitea@main
       with:
