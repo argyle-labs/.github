@@ -657,7 +657,7 @@ jobs:
         if: ${{ needs.version.outputs.draft != 'true' }}
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
           token: ${{ secrets.ORCA_RELEASE_TOKEN }}
           path: repo
@@ -689,7 +689,8 @@ jobs:
             echo "committed version already ${REL_VERSION} — nothing to commit"
           else
             git commit -m "chore: release ${TAG}"
-            git push origin "HEAD:${REF_NAME}"
+            git push origin "HEAD:refs/heads/${REF_NAME}" ||
+              { echo "::error::${REF_NAME} moved during the release; the bump would not sit on the built commit. Re-run the release."; exit 1; }
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "→ tag ${TAG} will point at $(git rev-parse HEAD)"

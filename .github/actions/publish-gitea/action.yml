@@ -52,7 +52,7 @@ runs:
         ASSETS_DIR: ${{ inputs.assets-dir }}
       run: |
         set -euo pipefail
-        if ! [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
+        if ! [[ "$TARGET" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
           echo "::error::target-commitish must be a full commit SHA, got '${TARGET}'" >&2
           exit 1
         fi
