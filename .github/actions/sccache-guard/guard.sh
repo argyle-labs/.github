@@ -38,10 +38,7 @@ readonly_fail() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "**$msg**" >> "$GITHUB_STEP_SUMMARY"
   fi
-  case "${GITHUB_EVENT_NAME:-}" in
-    pull_request|pull_request_target) echo "::warning title=sccache READ-ONLY::$msg"; return 0 ;;
-    *) echo "::error title=sccache READ-ONLY::$msg"; return 1 ;;
-  esac
+  echo "::warning title=sccache READ-ONLY::$msg"
 }
 
 stats_fallback() {

@@ -1,7 +1,7 @@
 name: sccache guard
 description: >
-  Fail the job when the sccache backend is READ-ONLY (a warning on pull
-  requests). `check: errlog` inspects the server's write-check result after
+  Warn (log and step summary) when the sccache backend is READ-ONLY; a cache
+  problem never fails the job. `check: errlog` inspects the server's write-check result after
   start; `check: stats` inspects write errors after a build and warns when
   the stall bypass fired. `check: install` exports RUSTC_WRAPPER (and CC/CXX
   with `cc: true`) pointing at the stall-guarded sccache wrapper.
