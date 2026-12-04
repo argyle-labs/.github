@@ -372,7 +372,7 @@ cmd_protect() {
 # Repos that are gone / must never appear in the index or metadata sync.
 INDEX_EXCLUDE=(llm battlenet-umu-setup)
 # Public non-plugin repos, shown in their own section.
-WORKSTATION=(raccoon beaver)
+WORKSTATION=(penguin beaver)
 
 # Category slug -> section title, in display order.
 CAT_ORDER=(infra networking storage media downloads ai agents home monitoring workstation)
