@@ -153,7 +153,7 @@ Every plugin registers with orca through one generic surface — `service.*` (`l
 <thead><tr><th></th><th>Plugin</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/beaver/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/beaver">beaver</a></td><td width="100%">Reproducible backup/restore for Linux workstations (Bazzite + CachyOS) via restic to NAS/external/cloud</td></tr>
-<tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/raccoon/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/raccoon">raccoon</a></td><td width="100%">Reproducible Linux gaming setup/restore: Steam, Heroic, Battle.net (NSL), gamescope, MangoHud, controller wake (Bazzite + CachyOS)</td></tr>
+<tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/penguin/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/penguin">penguin</a></td><td width="100%">Reproducible Linux gaming setup/restore: Steam, Heroic, Battle.net (NSL), gamescope, MangoHud, controller wake (Bazzite + CachyOS)</td></tr>
 <tr><td align="center" width="72"><img src="https://raw.githubusercontent.com/argyle-labs/walrus/main/assets/icon-256.png" width="60" height="60" alt="" /></td><td><a href="https://github.com/argyle-labs/walrus">walrus</a></td><td width="100%">macOS workstation provisioning diagnostics/repair for orca — Homebrew toolchain (formulae + casks), Node, Claude Code</td></tr>
 </tbody>
 </table>
