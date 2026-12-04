@@ -21,9 +21,8 @@ inputs:
     required: false
     default: ""
   target-commitish:
-    description: Commit/branch the tag points at (for draft releases where the tag does not exist yet).
-    required: false
-    default: main
+    description: Commit SHA the tag points at (for draft releases where the tag does not exist yet).
+    required: true
   prerelease:
     description: "true = mark as prerelease (RC); false = stable."
     required: false
@@ -53,6 +52,10 @@ runs:
         ASSETS_DIR: ${{ inputs.assets-dir }}
       run: |
         set -euo pipefail
+        if ! [[ "$TARGET" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+          echo "::error::target-commitish must be a full commit SHA, got '${TARGET}'" >&2
+          exit 1
+        fi
         api="${GITHUB_API_URL:-https://gitea.scottkey.me/api/v1}"
         auth=(-H "Authorization: token ${GITEA_TOKEN}")
         rel_api="${api}/repos/${REPO}/releases"
