@@ -1,0 +1,6 @@
+[workspace]
+members = ["a"]
+resolver = "2"
+
+[workspace.dependencies]
+orca-plugin-toolkit = { version = ">=0.2.1-rc.47", registry = "gitea" }
