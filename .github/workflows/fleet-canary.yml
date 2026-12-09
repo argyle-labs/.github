@@ -40,18 +40,28 @@ jobs:
     steps:
       - id: list
         env:
-          GH_TOKEN: ${{ secrets.ORCA_FETCH_TOKEN || github.token }}
+          TOKEN: ${{ secrets.ORCA_FETCH_TOKEN || github.token }}
+          API: ${{ github.server_url }}/api/v1
         run: |
           set -euo pipefail
           # Every non-archived argyle-labs repo that declares the orca plugin
-          # marker in its root Cargo.toml.
+          # marker in its root Cargo.toml. Gitea API via curl: runners have no gh.
           # Listing failure must fail the job, not silently yield zero repos.
-          names="$(gh repo list argyle-labs --no-archived --limit 200 --json name --jq '.[].name')"
+          auth=(-H "Authorization: token ${TOKEN}")
+          names=""
+          page=1
+          while :; do
+            resp=$(curl -fsSL "${auth[@]}" "${API}/orgs/argyle-labs/repos?limit=50&page=${page}")
+            n=$(jq 'length' <<< "$resp")
+            [ "$n" -eq 0 ] && break
+            names+="$(jq -r '.[] | select(.archived|not) | .name' <<< "$resp")"$'\n'
+            [ "$n" -lt 50 ] && break
+            page=$((page+1))
+          done
           repos=()
           while read -r name; do
             [ -z "$name" ] && continue
-            if gh api "repos/argyle-labs/$name/contents/Cargo.toml" \
-                 --jq '.content' 2>/dev/null | base64 -d 2>/dev/null \
+            if curl -fsSL "${auth[@]}" "${API}/repos/argyle-labs/${name}/raw/Cargo.toml" 2>/dev/null \
                  | grep -q '\[package.metadata.orca\]'; then
               repos+=("$name")
             fi
@@ -170,7 +180,8 @@ jobs:
       - name: Alert admins on drift
         if: ${{ steps.fail.outputs.any == 'true' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           FAILED_LIST: ${{ steps.fail.outputs.list }}
         run: |
@@ -179,12 +190,14 @@ jobs:
           # shellcheck disable=SC2016  # literal backticks are intended markdown, not expansion
           body="$(printf 'These plugins no longer build/test against orca \`main\` as of the latest fleet canary:\n\n%s\n\nRun: %s\n\n_Deterministic PR CI is unaffected (plugins build against the pinned stable orca). This is an early-warning canary._' \
             "$FAILED_LIST" "$RUN_URL")"
-          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title Fleet canary" --json number --jq '.[0].number' || true)"
-          if [ -n "${existing:-}" ]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          auth=(-H "Authorization: token ${TOKEN}" -H "Content-Type: application/json")
+          issues="${API}/repos/${GITHUB_REPOSITORY}/issues"
+          existing="$(curl -fsSL "${auth[@]}" "${issues}?state=open&type=issues&q=Fleet%20canary&limit=50" \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')"
+          if [ -n "$existing" ]; then
+            jq -n --arg b "$body" '{body: $b}' \
+              | curl -fsSL "${auth[@]}" -X POST "${issues}/${existing}/comments" -d @- > /dev/null
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" \
-              --label "canary" 2>/dev/null \
-              || gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+            jq -n --arg t "$title" --arg b "$body" '{title: $t, body: $b}' \
+              | curl -fsSL "${auth[@]}" -X POST "${issues}" -d @- > /dev/null
           fi
