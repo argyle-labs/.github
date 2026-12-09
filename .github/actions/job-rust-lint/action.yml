@@ -96,11 +96,16 @@ runs:
       shell: bash
       env:
         LEG: ${{ inputs.leg }}
+        CHECKS: ${{ inputs.cargo-checks }}
       run: |
         case "$LEG" in
           ''|clippy|checks) ;;
           *) echo "::error title=leg::'$LEG' is not empty, clippy or checks"; exit 1 ;;
         esac
+        if [ "$LEG" = checks ] && [ -z "${CHECKS//[[:space:]]/}" ]; then
+          echo "::error title=leg::leg 'checks' needs non-empty cargo-checks"
+          exit 1
+        fi
     - name: Checkout
       uses: actions/checkout@v4
     - name: Use latest released orca-plugin-toolkit

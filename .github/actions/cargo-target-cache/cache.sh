@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prints a persistent CARGO_TARGET_DIR for REPO + BRANCH under ROOT, a host
 # directory mounted into the job container; prints nothing when ROOT is absent.
-# A new branch dir is seeded from the repo's BASE dir. Before that, dirs unused
+# A new branch dir is seeded from the repo's BASE dir, or FALLBACK_BASE while
+# BASE does not exist yet. Before that, dirs unused
 # for MAX_AGE_DAYS are removed, then least-recently-used ones while ROOT holds
 # more than MAX_KB. Use is the mtime of each dir's .ci-last-used stamp.
 set -euo pipefail
@@ -13,6 +14,7 @@ slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
 repo_dir="$root/$(slug "$repo")"
 dir="$repo_dir/$(slug "$branch")"
 seed="$repo_dir/$(slug "$base")"
+[ -d "$seed" ] || seed="$repo_dir/$(slug "${FALLBACK_BASE:-$base}")"
 
 exec 9> "$root/.lock"
 if command -v flock >/dev/null; then flock 9; fi

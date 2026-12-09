@@ -36,6 +36,7 @@ runs:
         REPO: ${{ github.repository }}
         BRANCH: ${{ github.head_ref || github.ref_name }}${{ inputs.suffix }}
         BASE: main${{ inputs.suffix }}
+        FALLBACK_BASE: main
         MAX_GB: ${{ inputs.max-gb }}
         MAX_AGE_DAYS: ${{ inputs.max-age-days }}
       run: |
