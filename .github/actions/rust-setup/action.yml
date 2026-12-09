@@ -63,9 +63,9 @@ inputs:
     default: "."
   drop-cargo-config:
     description: >
-      'true' deletes .cargo/config.toml (plugins keep a local-dev path patch
-      there). 'false' keeps it, for repos that commit build config in it
-      (orca: LIBSQLITE3_FLAGS).
+      'true' strips the [patch.*] tables (local-dev path overrides) from
+      .cargo/config.toml and keeps the rest (e.g. [env] build flags).
+      'false' leaves the file untouched.
     required: false
     default: "true"
   sccache-bucket:
@@ -291,7 +291,11 @@ runs:
       if: ${{ inputs.drop-cargo-config == 'true' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: rm -f .cargo/config.toml
+      run: |
+        f=.cargo/config.toml
+        [ -f "$f" ] || exit 0
+        awk '/^[[:space:]]*\[/ { skip = ($0 ~ /^[[:space:]]*\[patch[].]/) } !skip' "$f" > "$f.tmp"
+        mv "$f.tmp" "$f"
 
     - name: Define gitea cargo registry
       shell: bash
