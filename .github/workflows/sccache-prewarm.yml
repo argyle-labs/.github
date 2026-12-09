@@ -13,7 +13,8 @@ name: sccache pre-warm
 # unified per plugin graph, so this is best-effort for plugins that add extra
 # features to shared crates.
 #
-# Dispatch after publishing a toolkit version.
+# Dispatched by job-release-crates when an orca release publishes
+# orca-plugin-toolkit (`prewarm-token` set); manual dispatch is for re-warming only.
 # ─────────────────────────────────────────────────────────────────────────────
 
 on:

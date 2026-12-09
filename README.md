@@ -249,7 +249,7 @@ GitHub leaves both unset; the Gitea org sets `GIT_SERVER_URL` to the Gitea URL a
 | `job-release-package` | `package` | `package-native` (deb/rpm/PKGBUILD/homebrew/plg), `checksums.sha256`, `install.sh` | | `artifact` |
 | `job-release-package-macos` | `package-macos-pkg` (macOS, `continue-on-error`) | `.pkg` | `target`, `version` | `artifact` |
 | `job-release-publish` | `publish` | asset allow-list + per-target check, `write-release-version` + commit, `publish-gitea`, `mirror-github` | `version`…`mirror` from `version`, `targets`, `asset-profile`, `notes`, `release-token`, `github-token` | |
-| `job-release-crates` | `crates` (`ci-rust` container) | `scripts/publish-crates.sh` from the release tag | `registry-token` | |
+| `job-release-crates` | `crates` (`ci-rust` container) | `scripts/publish-crates.sh` from the release tag; dispatches `sccache-prewarm` when it published `orca-plugin-toolkit` | `registry-token`, `prewarm-token` | |
 
 `write-release-version` is the one place the workspace version and its internal `=<version>` path-dep pins are bumped; `build-target` and `job-release-publish` both call it.
 
