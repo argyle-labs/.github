@@ -237,6 +237,23 @@ GitHub leaves both unset; the Gitea org sets `GIT_SERVER_URL` to the Gitea URL a
 
 `image-tag` (default `1.95.0`) and `workflow-file` (default `.github/workflows/ci.yml`) feed the source hash; set them when a repo's `container:` tag or workflow path differs. `ui: 'true'` hashes `ui/` and places the `vite-dist` artifact, so that job `needs: build-ui`. `features` (default `--all-features`) follows the package selection. `force: 'true'` (orca passes it on non-PR events) ignores recorded passes. Composites cannot read `secrets` or `vars`, so each job passes `sccache-endpoint` / `sccache-access-key` / `sccache-secret-key` from `vars.SCCACHE_ENDPOINT` and `secrets.SCCACHE_S3_*`. A `workflow_dispatch` input named `force` bypasses the pass cache. Nested actions are pulled `@main`, so a job action pinned to a branch still runs `main`'s tool actions.
 
+To shard tests n ways, set `build`'s `test-partitions` to n and give `test` a `partition` matrix; each shard runs `--partition hash:<k>/<n>` on the one archive and records its own `test-<k>-of-<n>` pass:
+
+```yaml
+  build:
+    steps:
+      - uses: argyle-labs/.github/.github/actions/job-rust-build@main
+        with:
+          test-partitions: '2'
+  test:
+    needs: build
+    strategy: { fail-fast: false, matrix: { partition: ['1/2', '2/2'] } }
+    steps:
+      - uses: argyle-labs/.github/.github/actions/job-rust-test@main
+        with:
+          partition: ${{ matrix.partition }}
+```
+
 ### Release job actions
 
 [`templates/release.yml`](templates/release.yml) composes a release as an ordered job list; `workflows/release.yml` stays for callers not yet migrated. Composites cannot read `secrets`, so tokens are inputs.
