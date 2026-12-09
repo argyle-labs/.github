@@ -127,3 +127,4 @@ jobs:
         with:
           tag: ${{ env.TAG }}
           registry-token: ${{ secrets.CI_REGISTRY_TOKEN }}
+          prewarm-token: ${{ secrets.ORCA_RELEASE_TOKEN }}
