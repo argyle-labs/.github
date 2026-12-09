@@ -20,6 +20,10 @@ inputs:
     description: 'Prune branch dirs unused for this many days.'
     required: false
     default: "7"
+  suffix:
+    description: 'Appended to the branch and seed dir names, so concurrent jobs on one branch (e.g. lint matrix legs) each get their own dir instead of blocking on its cargo lock.'
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -30,7 +34,8 @@ runs:
       env:
         ROOT: ${{ inputs.root }}
         REPO: ${{ github.repository }}
-        BRANCH: ${{ github.head_ref || github.ref_name }}
+        BRANCH: ${{ github.head_ref || github.ref_name }}${{ inputs.suffix }}
+        BASE: main${{ inputs.suffix }}
         MAX_GB: ${{ inputs.max-gb }}
         MAX_AGE_DAYS: ${{ inputs.max-age-days }}
       run: |
