@@ -228,6 +228,7 @@ GitHub leaves both unset; the Gitea org sets `GIT_SERVER_URL` to the Gitea URL a
 | `job-vite-build` | `build-ui` | `vite-build`, uploading `vite-dist` | `working-directory` (default `ui`) |
 | `job-rust-build` | `build` | `cargo-build`: the selected crates' test binaries, once, coverage-instrumented, into the nextest archive, plus the `crate-selection` artifact; then `cargo test --doc` for those crates against that compiled tree | `ui`, `extra-paths`, `features`, `force`, `drop-cargo-config`, `version-env`, `build-jobs`, `debuginfo`, `test-partitions` (shard count; skip needs every `test-<k>-of-<n>` marker), `doctests` (default `'true'`), `size-check`, `sccache-*` |
 | `job-rust-test` | `test` (`needs: build`; matrix over `partition: <k>/<n>` to shard) | `cargo-test` on the archive under cargo-llvm-cov: results plus lcov and summary; compiles nothing | `image-tag`, `workflow-file`, `ui`, `extra-paths`, `force`, `drop-cargo-config`, `build-jobs`, `debuginfo`, `partition`, `sccache-*` |
+| `job-rust-test-cleanup` | `test-cleanup` (`needs: test`, `if: always() && needs.test.result != 'cancelled'`; sharded `test` only) | `delete-artifact` on `nextest-archive` | `name` |
 | `job-rust-coverage` | `test` (`needs: build`), in place of `job-rust-test` | `cargo-llvm-cov` alone on the archive: results plus lcov artifact and summary table, no `cargo-test` wrapper; compiles nothing | `image-tag`, `workflow-file`, `ui`, `build-jobs`, `debuginfo`, `partition`, `sccache-*` |
 | `job-vite-test` | `test-ui` | `vitest`, `svelte-check` | `working-directory`, `sccache-*` |
 | `job-rust-lint` | `lint` | repo `scripts`, `actionlint`; for selected crates `cargo-fmt`, `cargo-clippy`, `cargo-hakari-check`, `cargo-checks`, publishable packaging, `cargo-lock-check` (clippy in a persistent `cargo-target-cache` dir) | `image-tag`, `workflow-file`, `ui`, `extra-paths`, `features`, `force`, `drop-cargo-config`, `scripts`, `cargo-checks`, `package-publishable`, `package-registry`, `build-jobs`, `debuginfo`, `lock-check` (`enforce` \| `warn`), `target-cache`, `sccache-*` |
@@ -252,7 +253,15 @@ To shard tests n ways, set `build`'s `test-partitions` to n and give `test` a `p
       - uses: argyle-labs/.github/.github/actions/job-rust-test@main
         with:
           partition: ${{ matrix.partition }}
+  test-cleanup:
+    needs: test
+    if: always() && needs.test.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: argyle-labs/.github/.github/actions/job-rust-test-cleanup@main
 ```
+
+An unsharded `test` deletes `nextest-archive` itself; shards leave it for `test-cleanup`.
 
 ### Release job actions
 
