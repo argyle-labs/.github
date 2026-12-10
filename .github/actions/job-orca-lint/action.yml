@@ -1,34 +1,33 @@
 name: CI job — orca lint
 description: >
   The whole `lint (orca)` job: checks out orca at the version this repo's
-  Cargo.lock pins for orca-plugin-toolkit (or `orca-version`), installs the
+  Cargo.lock pins for orca-plugin-toolkit (raised to `orca-version-floor`), installs the
   tools orca pins, and runs orca's lint/orca-lint.sh over this repo. All rule
   definitions come from that orca version.
 
 inputs:
-  orca-version:
-    description: 'orca version whose rules apply; empty reads orca-plugin-toolkit from Cargo.lock.'
+  orca-version-floor:
+    description: 'Lowest orca version whose rules apply; the Cargo.lock toolkit version wins when higher. Required without the toolkit in Cargo.lock.'
     required: false
     default: ""
 
 runs:
   using: composite
   steps:
+    - name: Refuse orca itself
+      if: ${{ github.repository == 'argyle-labs/orca' }}
+      shell: bash
+      run: |
+        echo "::error::argyle-labs/orca runs these checks in its own CI jobs; do not add lint (orca) there"
+        exit 1
     - name: Checkout
       uses: actions/checkout@v4
     - name: Resolve orca version
       id: orca
       shell: bash
       env:
-        ORCA_VERSION: ${{ inputs.orca-version }}
-      run: |
-        set -euo pipefail
-        version="$ORCA_VERSION"
-        if [ -z "$version" ]; then
-          version="$(awk '/^name = "orca-plugin-toolkit"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)"
-        fi
-        [ -n "$version" ] || { echo "::error::no orca-plugin-toolkit in Cargo.lock; set orca-version"; exit 1; }
-        echo "version=$version" >> "$GITHUB_OUTPUT"
+        ORCA_VERSION_FLOOR: ${{ inputs.orca-version-floor }}
+      run: node "$GITHUB_ACTION_PATH/resolve-version.mjs"
     - name: Checkout orca rules
       uses: actions/checkout@v4
       with:
@@ -37,7 +36,12 @@ runs:
         path: .orca-lint
     - name: Move orca rules out of the workspace
       shell: bash
-      run: mv .orca-lint "$RUNNER_TEMP/orca"
+      env:
+        VERSION: ${{ steps.orca.outputs.version }}
+      run: |
+        set -euo pipefail
+        [ -x .orca-lint/lint/orca-lint.sh ] || { echo "::error::orca v$VERSION predates orca-lint; bump orca-plugin-toolkit"; exit 1; }
+        mv .orca-lint "$RUNNER_TEMP/orca"
     - name: Install lint tools
       shell: bash
       run: |
