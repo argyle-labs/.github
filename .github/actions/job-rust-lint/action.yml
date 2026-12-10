@@ -88,6 +88,10 @@ inputs:
     description: 'Cargo.lock drift gate: `enforce` fails the job, `warn` annotates only.'
     required: false
     default: enforce
+  clippy-command:
+    description: 'Repo command run instead of `cargo clippy -D warnings` (e.g. a lint ratchet). It gets the selected cargo package arguments in CLIPPY_PACKAGES and the feature arguments in CLIPPY_FEATURES. Empty runs clippy with -D warnings.'
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -188,11 +192,21 @@ runs:
       if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
       uses: argyle-labs/.github/.github/actions/cargo-fmt@main
     - name: Clippy
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' && inputs.clippy-command == '' }}
       uses: argyle-labs/.github/.github/actions/cargo-clippy@main
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         args: ${{ steps.sel.outputs.packages }} --all-targets ${{ inputs.features }}
+    - name: Clippy (repo command)
+      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' && inputs.clippy-command != '' }}
+      shell: bash
+      env:
+        CLIPPY_COMMAND: ${{ inputs.clippy-command }}
+        CLIPPY_PACKAGES: ${{ steps.sel.outputs.packages }}
+        CLIPPY_FEATURES: ${{ inputs.features }}
+      run: |
+        export t0=$SECONDS; trap 'echo "clippy|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
+        bash -c "$CLIPPY_COMMAND"
     - name: Workspace-hack (cargo hakari)
       if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
       uses: argyle-labs/.github/.github/actions/cargo-hakari-check@main
