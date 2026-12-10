@@ -94,7 +94,7 @@ jobs:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
       - name: Checkout ${{ matrix.repo }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/${{ matrix.repo }}
           token: ${{ secrets.ORCA_FETCH_TOKEN }}

@@ -1,0 +1,102 @@
+name: orca rules
+description: >
+  Checks out argyle-labs/orca at the version this repo's Cargo.lock pins for
+  orca-plugin-toolkit (raised to `orca-version-floor`) into
+  `$RUNNER_TEMP/orca`, installs `tools` with that orca's
+  `scripts/install-lint-tools.sh --dest "$RUNNER_TEMP/bin"`, prepends that
+  directory to PATH, and verifies each tool resolves there at orca's pinned
+  version. Expects the repo checkout earlier in the job.
+
+inputs:
+  tools:
+    description: 'Space-separated tools for orca''s installer (typos taplo cargo-machete cargo-deny shellcheck yamllint).'
+    required: true
+  orca-version-floor:
+    description: 'Lowest orca version whose rules apply; the Cargo.lock toolkit version wins when higher. Required without the toolkit in Cargo.lock.'
+    required: false
+    default: ""
+
+outputs:
+  version:
+    description: 'orca version the rules come from.'
+    value: ${{ steps.orca.outputs.version }}
+  root:
+    description: 'orca checkout holding the rules.'
+    value: ${{ steps.move.outputs.root }}
+
+runs:
+  using: composite
+  steps:
+    - name: Refuse orca itself
+      if: ${{ github.repository == 'argyle-labs/orca' }}
+      shell: bash
+      run: |
+        echo "::error::argyle-labs/orca runs these checks in its own CI jobs"
+        exit 1
+    - name: Resolve orca version
+      id: orca
+      shell: bash
+      env:
+        ORCA_VERSION_FLOOR: ${{ inputs.orca-version-floor }}
+      run: node "$GITHUB_ACTION_PATH/resolve-version.mjs"
+    - name: Checkout orca rules
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: argyle-labs/orca
+        ref: v${{ steps.orca.outputs.version }}
+        path: .orca-lint
+    - name: Move orca rules out of the workspace
+      id: move
+      shell: bash
+      env:
+        VERSION: ${{ steps.orca.outputs.version }}
+      run: |
+        set -euo pipefail
+        for f in lint/orca-lint.sh lint/deny-config.ts lint/rules/deny.toml scripts/install-lint-tools.sh; do
+          [ -f ".orca-lint/$f" ] || { echo "::error::orca v$VERSION has no $f; bump orca-plugin-toolkit"; exit 1; }
+        done
+        grep -q -- '--dest)' .orca-lint/scripts/install-lint-tools.sh || { echo "::error::orca v$VERSION install-lint-tools.sh lacks --dest; bump orca-plugin-toolkit"; exit 1; }
+        mv .orca-lint "$RUNNER_TEMP/orca"
+        echo "root=$RUNNER_TEMP/orca" >> "$GITHUB_OUTPUT"
+    - name: Install lint tools
+      shell: bash
+      env:
+        TOOLS: ${{ inputs.tools }}
+      run: |
+        set -euo pipefail
+        read -ra tools <<< "$TOOLS"
+        [ "${#tools[@]}" -gt 0 ] || { echo "::error::tools is empty"; exit 1; }
+        "$RUNNER_TEMP/orca/scripts/install-lint-tools.sh" --dest "$RUNNER_TEMP/bin" "${tools[@]}"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+    - name: Verify lint tools
+      shell: bash
+      env:
+        TOOLS: ${{ inputs.tools }}
+      run: |
+        set -euo pipefail
+        installer="$RUNNER_TEMP/orca/scripts/install-lint-tools.sh"
+        read -ra tools <<< "$TOOLS"
+        rc=0
+        for tool in "${tools[@]}"; do
+          case "$tool" in
+            typos) var=TYPOS_VERSION ;;
+            taplo) var=TAPLO_VERSION ;;
+            cargo-machete) var=MACHETE_VERSION ;;
+            cargo-deny) var=DENY_VERSION ;;
+            shellcheck) var=SHELLCHECK_VERSION ;;
+            yamllint) var=YAMLLINT_VERSION ;;
+            *) echo "::error::unknown tool $tool"; rc=1; continue ;;
+          esac
+          want="$(sed -n "s/^$var=//p" "$installer")"
+          got="$(command -v "$tool" || true)"
+          if [ "$got" != "$RUNNER_TEMP/bin/$tool" ]; then
+            echo "::error::$tool resolves to '${got:-nothing}', not $RUNNER_TEMP/bin/$tool"
+            rc=1
+            continue
+          fi
+          if [ -z "$want" ] || ! "$tool" --version 2>&1 | grep -qFw -- "$want"; then
+            echo "::error::$tool --version does not report orca's pin '${want:-unset}'"
+            rc=1
+          fi
+        done
+        exit "$rc"

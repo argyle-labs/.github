@@ -11,7 +11,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: actionlint
         uses: ./.github/actions/actionlint
       - name: ShellCheck
@@ -25,7 +25,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/lib/test.sh
 
@@ -36,7 +36,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/job-release-version/test.sh
 
@@ -47,7 +47,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/release-tag/test.sh
 
@@ -58,7 +58,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Tools
         run: command -v jq >/dev/null || { apt-get -qq update && apt-get -qq install -y jq >/dev/null; }
       - name: Self-test
@@ -74,7 +74,7 @@ jobs:
       - name: Tools
         run: apt-get -qq update && apt-get -qq install -y git jq nodejs >/dev/null
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/plugin-deps-policy/test.sh
 
@@ -85,7 +85,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/cargo-target-cache/test.sh
 
@@ -96,7 +96,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/plugin-toolkit-latest/test.sh
 
@@ -107,7 +107,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/crate-latest/test.sh
 
@@ -118,7 +118,7 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/source-hash/test.sh
 
@@ -132,7 +132,7 @@ jobs:
       - name: Tools
         run: apt-get -qq update && apt-get -qq install -y git jq nodejs >/dev/null
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/crate-hashes/test.sh
 
@@ -147,6 +147,6 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/sccache-guard/test.sh

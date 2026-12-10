@@ -118,7 +118,7 @@ runs:
     # consumers pinning ?tag= resolve the right version).
     - name: Check out repo for version-bump commit
       if: ${{ inputs.draft != 'true' && inputs.version-commit != 'false' }}
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         ref: ${{ github.sha }}
         fetch-depth: 1

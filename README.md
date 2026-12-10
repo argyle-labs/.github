@@ -202,7 +202,7 @@ Start from a template:
 GitHub leaves both unset; the Gitea org sets `GIT_SERVER_URL` to the Gitea URL and `CI_ACTIONS_REF` to the chosen version. A `vX.Y.Z` tag push or published `vX.Y.Z` release moves `vX` to it ([`actions-major-tag.yml`](.github/workflows/actions-major-tag.yml)); prereleases are skipped. Until the first `v1.0.0` release exists, `v1` does not resolve and callers must set `CI_ACTIONS_REF`.
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
   with:
     repository: argyle-labs/.github
     ref: ${{ vars.CI_ACTIONS_REF || 'v1' }}
@@ -234,7 +234,10 @@ GitHub leaves both unset; the Gitea org sets `GIT_SERVER_URL` to the Gitea URL a
 | `job-rust-lint` | `lint` | repo `scripts`, `actionlint`; for selected crates `cargo-fmt`, `cargo-clippy`, `cargo-hakari-check`, `cargo-checks`, publishable packaging, `cargo-lock-check` (clippy in a persistent `cargo-target-cache` dir) | `image-tag`, `workflow-file`, `ui`, `extra-paths`, `features`, `force`, `drop-cargo-config`, `scripts`, `cargo-checks`, `package-publishable`, `package-registry`, `build-jobs`, `debuginfo`, `lock-check` (`enforce` \| `warn`), `target-cache`, `leg` (`clippy` \| `checks`: one half per leg of a `matrix: leg: [clippy, checks]`; the legs report as checks `lint (clippy)` / `lint (checks)`, so update required status checks / branch protection when adopting), `sccache-*` |
 | `job-rust-doctest` | `lint-doctest` (superseded: `build` runs doctests; drop the job) | `cargo test --doc` | `image-tag`, `workflow-file`, `ui`, `packages`, `build-jobs`, `debuginfo`, `sccache-*` |
 | `job-shell-lint` | `lint-shell` (host docker, no `container:`) | `bash -n`, then shellcheck from `koalaman/shellcheck:v0.9.0` | `files`, `working-directory` |
-| `job-orca-lint` | `lint (orca)` | checks out argyle-labs/orca at the highest `orca-plugin-toolkit` version in `Cargo.lock`, failing if that tag has no orca-lint; runs its `scripts/install-lint-tools.sh`, then `lint/orca-lint.sh` over this repo; every rule comes from that orca version | `orca-version-floor` (raises the version; required without the toolkit in `Cargo.lock`, e.g. peacock) |
+| `job-orca-lint` | `lint (orca)` | `orca-rules` with every tool orca pins, then that orca's `lint/orca-lint.sh` over this repo; every rule comes from that orca version | `orca-version-floor` (raises the version; required without the toolkit in `Cargo.lock`, e.g. peacock) |
+| `job-lint-no-compile` | `lint (no-compile)` | `orca-rules` with `typos taplo cargo-machete`; typos (tracked files) and `taplo fmt --check` with orca's `_typos.toml` / `taplo.toml`, then `cargo machete` when `Cargo.toml` exists | `orca-version-floor` |
+| `job-lint-yaml` | `lint (yaml)` | `orca-rules` with `yamllint`; `yamllint --strict` with orca's `.yamllint.yaml`, failing when it selects no files | `orca-version-floor` |
+| `job-lint-deny` | `lint (deny)` | `orca-rules` with `cargo-deny`; orca's `lint/deny-config.ts` merges orca's `lint/rules/deny.toml` with the repo's `.config/lint/deny.toml`, then `cargo deny check` | `orca-version-floor` |
 | `job-compose-validate` | `ci` (compose repos; `workflows/compose-ci.yml` calls it) | compose-file YAML parse, then `docker compose config -q` when the CLI is present, with empty placeholders for missing `env_file:` targets | `paths` |
 
 `image-tag` (default `1.95.0`) and `workflow-file` (default `.github/workflows/ci.yml`) feed the source hash; set them when a repo's `container:` tag or workflow path differs. `ui: 'true'` hashes `ui/` and places the `vite-dist` artifact, so that job `needs: build-ui`. `features` (default `--all-features`) follows the package selection. `force: 'true'` (orca passes it on non-PR events) ignores recorded passes. Composites cannot read `secrets` or `vars`, so each job passes `sccache-endpoint` / `sccache-access-key` / `sccache-secret-key` from `vars.SCCACHE_ENDPOINT` and `secrets.SCCACHE_S3_*`. A `workflow_dispatch` input named `force` bypasses the pass cache. Nested actions are pulled `@main`, so a job action pinned to a branch still runs `main`'s tool actions.
@@ -406,6 +409,7 @@ Common inputs: `working-directory` (default `.`) on every action; `artifacts` (l
 | `prettier` | `npx prettier --check .` (format) | `command`, `install` | |
 | `shellcheck` | shellcheck over tracked `*.sh` | `files` | |
 | `actionlint` | actionlint over the repo's workflows | `version` | |
+| `orca-rules` | refuses argyle-labs/orca; checks out argyle-labs/orca at the highest of the `orca-plugin-toolkit` version in `Cargo.lock` and `orca-version-floor` into `$RUNNER_TEMP/orca`, failing if that tag lacks orca-lint, `deny-config.ts` or an installer taking `--dest`; runs its `scripts/install-lint-tools.sh --dest "$RUNNER_TEMP/bin" <tools>`, prepends that dir to PATH, then fails unless each tool resolves there and its `--version` reports orca's pin | `tools`, `orca-version-floor` | `version`, `root` |
 
 `name-suffix` keeps artifact names unique when a repo builds more than once per run; cargo-build and its cargo-test take the same suffix.
 

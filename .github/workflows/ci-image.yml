@@ -58,7 +58,7 @@ jobs:
     outputs:
       rust: ${{ steps.check.outputs.rust }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           sparse-checkout: .github/lib
       - name: Validate rust_version
@@ -77,7 +77,7 @@ jobs:
       version: ${{ steps.latest.outputs.version }}
       build-version: ${{ steps.latest-build.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Latest orca-plugin-toolkit
         id: latest
         uses: ./.github/actions/crate-latest
@@ -101,7 +101,7 @@ jobs:
             runs-on: linux-arm64-docker
     runs-on: ${{ matrix.runs-on }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Build ${{ matrix.platform }}
         uses: ./.github/actions/job-image-build-platform
         with:
@@ -122,7 +122,7 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Image tags
         id: tags
         shell: bash
