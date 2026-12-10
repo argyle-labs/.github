@@ -1,8 +1,9 @@
 name: orca rules
 description: >
   Checks out argyle-labs/orca at the version this repo's Cargo.lock pins for
-  orca-plugin-toolkit (raised to `orca-version-floor`) into
-  `$RUNNER_TEMP/orca`, installs `tools` with that orca's
+  orca-plugin-toolkit (raised to `orca-version-floor` and to the minimum in
+  resolve-version.mjs) into `$RUNNER_TEMP/orca`; in argyle-labs/orca itself
+  the workspace is the rules root. Then it installs `tools` with that orca's
   `scripts/install-lint-tools.sh --dest "$RUNNER_TEMP/bin"`, prepends that
   directory to PATH, and verifies each tool resolves there at orca's pinned
   version. Expects the repo checkout earlier in the job.
@@ -12,7 +13,7 @@ inputs:
     description: 'Space-separated tools for orca''s installer (typos taplo cargo-machete cargo-deny shellcheck yamllint).'
     required: true
   orca-version-floor:
-    description: 'Lowest orca version whose rules apply; the Cargo.lock toolkit version wins when higher. Required without the toolkit in Cargo.lock.'
+    description: 'Lowest orca version whose rules apply; the highest of this, the Cargo.lock toolkit version and the action minimum wins.'
     required: false
     default: ""
 
@@ -22,31 +23,40 @@ outputs:
     value: ${{ steps.orca.outputs.version }}
   root:
     description: 'orca checkout holding the rules.'
-    value: ${{ steps.move.outputs.root }}
+    value: ${{ steps.self.outputs.root || steps.move.outputs.root }}
 
 runs:
   using: composite
   steps:
-    - name: Refuse orca itself
-      if: ${{ github.repository == 'argyle-labs/orca' }}
+    - name: Require node >= 22.6
       shell: bash
       run: |
-        echo "::error::argyle-labs/orca runs these checks in its own CI jobs"
-        exit 1
+        set -euo pipefail
+        node -e 'const [a, b] = process.versions.node.split(".").map(Number); if (a < 22 || (a === 22 && b < 6)) { console.error(`::error::node ${process.versions.node} < 22.6`); process.exit(1); }'
     - name: Resolve orca version
       id: orca
+      if: ${{ github.repository != 'argyle-labs/orca' }}
       shell: bash
       env:
         ORCA_VERSION_FLOOR: ${{ inputs.orca-version-floor }}
       run: node "$GITHUB_ACTION_PATH/resolve-version.mjs"
     - name: Checkout orca rules
+      if: ${{ github.repository != 'argyle-labs/orca' }}
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: argyle-labs/orca
-        ref: v${{ steps.orca.outputs.version }}
+        ref: refs/tags/v${{ steps.orca.outputs.version }}
         path: .orca-lint
+    - name: Use the orca workspace as rules
+      id: self
+      if: ${{ github.repository == 'argyle-labs/orca' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "root=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT"
     - name: Move orca rules out of the workspace
       id: move
+      if: ${{ github.repository != 'argyle-labs/orca' }}
       shell: bash
       env:
         VERSION: ${{ steps.orca.outputs.version }}
@@ -62,19 +72,21 @@ runs:
       shell: bash
       env:
         TOOLS: ${{ inputs.tools }}
+        ORCA_ROOT: ${{ steps.self.outputs.root || steps.move.outputs.root }}
       run: |
         set -euo pipefail
         read -ra tools <<< "$TOOLS"
         [ "${#tools[@]}" -gt 0 ] || { echo "::error::tools is empty"; exit 1; }
-        "$RUNNER_TEMP/orca/scripts/install-lint-tools.sh" --dest "$RUNNER_TEMP/bin" "${tools[@]}"
+        "$ORCA_ROOT/scripts/install-lint-tools.sh" --dest "$RUNNER_TEMP/bin" "${tools[@]}"
         echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     - name: Verify lint tools
       shell: bash
       env:
         TOOLS: ${{ inputs.tools }}
+        ORCA_ROOT: ${{ steps.self.outputs.root || steps.move.outputs.root }}
       run: |
         set -euo pipefail
-        installer="$RUNNER_TEMP/orca/scripts/install-lint-tools.sh"
+        installer="$ORCA_ROOT/scripts/install-lint-tools.sh"
         read -ra tools <<< "$TOOLS"
         rc=0
         for tool in "${tools[@]}"; do
@@ -87,6 +99,12 @@ runs:
             yamllint) var=YAMLLINT_VERSION ;;
             *) echo "::error::unknown tool $tool"; rc=1; continue ;;
           esac
+          pins="$(grep -c "^$var=" "$installer" || true)"
+          if [ "$pins" -ne 1 ]; then
+            echo "::error::$installer pins $var $pins times, want exactly 1"
+            rc=1
+            continue
+          fi
           want="$(sed -n "s/^$var=//p" "$installer")"
           got="$(command -v "$tool" || true)"
           if [ "$got" != "$RUNNER_TEMP/bin/$tool" ]; then
@@ -94,8 +112,9 @@ runs:
             rc=1
             continue
           fi
-          if [ -z "$want" ] || ! "$tool" --version 2>&1 | grep -qFw -- "$want"; then
-            echo "::error::$tool --version does not report orca's pin '${want:-unset}'"
+          reported="$("$tool" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?' | head -n1 || true)"
+          if [ -z "$want" ] || [ "$reported" != "$want" ]; then
+            echo "::error::$tool --version reports '${reported:-nothing}', not orca's pin '${want:-unset}'"
             rc=1
           fi
         done

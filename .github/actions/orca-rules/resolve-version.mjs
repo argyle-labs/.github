@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
+const MINIMUM_VERSION = "0.2.8";
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
 function parse(version) {
@@ -31,13 +32,17 @@ function lockedToolkitVersions(path) {
   return readFileSync(path, "utf8")
     .split(/^\[\[package\]\]$/m)
     .filter((block) => /^name = "orca-plugin-toolkit"$/m.test(block))
-    .map((block) => /^version = "([^"]+)"$/m.exec(block)?.[1])
-    .filter((version) => version !== undefined);
+    .map((block) => {
+      const source = /^source = "([^"]+)"$/m.exec(block)?.[1] ?? "";
+      if (!source.startsWith("registry+")) throw new Error(`orca-plugin-toolkit in Cargo.lock must come from a registry+ source, got: ${source || "none"}`);
+      const version = /^version = "([^"]+)"$/m.exec(block)?.[1];
+      if (version === undefined) throw new Error("orca-plugin-toolkit in Cargo.lock has no version");
+      return version;
+    });
 }
 
 const floor = process.env.ORCA_VERSION_FLOOR ?? "";
-const candidates = [...lockedToolkitVersions("Cargo.lock"), ...(floor === "" ? [] : [floor])];
-if (candidates.length === 0) throw new Error("no orca-plugin-toolkit in Cargo.lock and no orca-version-floor input");
+const candidates = [MINIMUM_VERSION, ...lockedToolkitVersions("Cargo.lock"), ...(floor === "" ? [] : [floor])];
 candidates.forEach(parse);
 const version = candidates.sort(compare).at(-1);
 console.log(`orca rules version: ${version}`);
