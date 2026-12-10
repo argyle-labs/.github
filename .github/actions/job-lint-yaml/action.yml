@@ -6,7 +6,7 @@ description: >
 
 inputs:
   orca-version-floor:
-    description: 'Lowest orca version whose rules apply; the Cargo.lock toolkit version wins when higher. Required without the toolkit in Cargo.lock.'
+    description: 'Lowest orca version whose rules apply; the highest of this, the Cargo.lock toolkit version and the orca-rules minimum wins.'
     required: false
     default: ""
 
@@ -26,7 +26,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        if git grep -nE '#[[:space:]]*yamllint[[:space:]]+disable'; then
+        if git grep -nE '#[[:space:]]*yamllint[[:space:]]+disable' -- '*.yml' '*.yaml'; then
           echo "::error::# yamllint disable directives are not allowed"
           exit 1
         fi
