@@ -1,35 +1,36 @@
 name: CI job — yaml lint
 description: >
-  The whole `lint (yaml)` job: installs the pinned yamllint with the repo's
-  installer and runs `yamllint --strict` over the repo with its config. Fails
-  when yamllint selects no files.
+  The whole `lint (yaml)` job: orca-rules installs orca's pinned yamllint,
+  then runs `yamllint --strict` over the repo with orca's config. Fails when
+  yamllint selects no files.
 
 inputs:
-  installer:
-    description: 'Repo-relative installer that takes `--dest DIR tool...`.'
+  orca-version-floor:
+    description: 'Lowest orca version whose rules apply; the Cargo.lock toolkit version wins when higher. Required without the toolkit in Cargo.lock.'
     required: false
-    default: "scripts/install-lint-tools.sh"
+    default: ""
 
 runs:
   using: composite
   steps:
     - name: Checkout
-      uses: actions/checkout@v4
-    - name: Install yamllint
-      shell: bash
-      env:
-        INSTALLER: ${{ inputs.installer }}
-      run: |
-        set -euo pipefail
-        "./$INSTALLER" --dest /usr/local/bin yamllint
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+    - name: orca rules
+      id: rules
+      uses: argyle-labs/.github/.github/actions/orca-rules@main
+      with:
+        tools: yamllint
+        orca-version-floor: ${{ inputs.orca-version-floor }}
     - name: yamllint
       shell: bash
+      env:
+        CONFIG: ${{ steps.rules.outputs.root }}/.yamllint.yaml
       run: |
         set -euo pipefail
-        count="$(yamllint --list-files . | wc -l)"
+        count="$(yamllint -c "$CONFIG" --list-files . | wc -l)"
         if [ "$count" -eq 0 ]; then
           echo "::error::yamllint selected no files"
           exit 1
         fi
         echo "linting $count files"
-        yamllint --strict .
+        yamllint --strict -c "$CONFIG" .

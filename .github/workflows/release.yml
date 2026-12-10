@@ -90,7 +90,7 @@ jobs:
       draft: ${{ steps.pick.outputs.draft }}
       mirror: ${{ steps.pick.outputs.mirror }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
@@ -98,7 +98,7 @@ jobs:
       # the `.github` repo (it mis-resolves `argyle-labs/.github/...@main` to the
       # caller's checkout). Vendor them onto disk and reference by local path.
       - name: Fetch shared CI actions
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/.github
           path: .ci
@@ -203,12 +203,12 @@ jobs:
           echo "shard ${SHARD} → ${t}"
           { echo "target=$t"; echo "skip=false"; } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
       - name: Fetch shared CI actions
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/.github
           path: .ci
@@ -361,7 +361,7 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
@@ -369,7 +369,7 @@ jobs:
       # the `.github` repo (it mis-resolves `argyle-labs/.github/...@main` to the
       # caller's checkout). Vendor them onto disk and reference by local path.
       - name: Fetch shared CI actions
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/.github
           path: .ci
@@ -423,12 +423,12 @@ jobs:
     needs: version
     runs-on: ${{ inputs.mint-runner-label }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
       - name: Fetch shared CI actions
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/.github
           path: .ci
@@ -508,7 +508,7 @@ jobs:
     runs-on: ${{ inputs.mint-runner-label }}
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
@@ -563,7 +563,7 @@ jobs:
       # the `.github` repo (it mis-resolves `argyle-labs/.github/...@main` to the
       # caller's checkout). Vendor them onto disk and reference by local path.
       - name: Fetch shared CI actions
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/.github
           path: .ci
@@ -655,7 +655,7 @@ jobs:
       #    NOTE: ORCA_RELEASE_TOKEN must have contents:write on the calling repo.
       - name: Check out repo for version-bump commit
         if: ${{ needs.version.outputs.draft != 'true' }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1

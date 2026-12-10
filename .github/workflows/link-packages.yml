@@ -36,13 +36,13 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$REPO" =~ ^[A-Za-z0-9._-]+$ && ! "$REPO" =~ ^\.+$ ]] || { echo "::error::invalid repo name '$REPO'"; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - name: Check out target repo
         if: ${{ inputs.type == 'cargo' && inputs.names == '' }}
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/${{ inputs.repo }}
           token: ${{ secrets.CI_REGISTRY_TOKEN }}

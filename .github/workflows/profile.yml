@@ -36,7 +36,7 @@ jobs:
       READ_TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}   # Gitea read across the org
       WRITE_TOKEN: ${{ secrets.ORCA_RELEASE_TOKEN }} # Gitea write to .github/.profile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Preflight — required secrets present
         run: |
