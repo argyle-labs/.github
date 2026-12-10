@@ -21,7 +21,17 @@ runs:
       with:
         tools: yamllint
         orca-version-floor: ${{ inputs.orca-version-floor }}
+    - name: Refuse yamllint disable directives
+      if: ${{ github.repository != 'argyle-labs/orca' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if git grep -nE '#[[:space:]]*yamllint[[:space:]]+disable'; then
+          echo "::error::# yamllint disable directives are not allowed"
+          exit 1
+        fi
     - name: yamllint
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         CONFIG: ${{ steps.rules.outputs.root }}/.yamllint.yaml

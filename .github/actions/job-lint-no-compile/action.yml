@@ -34,6 +34,15 @@ runs:
       env:
         ORCA_ROOT: ${{ steps.rules.outputs.root }}
       run: taplo fmt --check --config "$ORCA_ROOT/taplo.toml"
+    - name: Refuse cargo-machete ignores
+      if: ${{ !cancelled() && github.repository != 'argyle-labs/orca' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if git grep -nF '[package.metadata.cargo-machete]' -- '*Cargo.toml'; then
+          echo "::error::[package.metadata.cargo-machete] ignores are not allowed"
+          exit 1
+        fi
     - name: cargo-machete
       if: ${{ !cancelled() && hashFiles('Cargo.toml') != '' }}
       shell: bash
