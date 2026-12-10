@@ -7,7 +7,7 @@ description: >
 
 inputs:
   orca-version-floor:
-    description: 'Lowest orca version whose rules apply; the Cargo.lock toolkit version wins when higher. Required without the toolkit in Cargo.lock.'
+    description: 'Lowest orca version whose rules apply; the highest of this, the Cargo.lock toolkit version and the orca-rules minimum wins.'
     required: false
     default: ""
 

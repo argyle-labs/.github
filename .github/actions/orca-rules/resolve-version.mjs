@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
-const MINIMUM_VERSION = "0.2.8";
+const MINIMUM_VERSION = "0.2.8-rc.3";
+const TOOLKIT_SOURCE = "sparse+https://gitea.scottkey.me/api/packages/argyle-labs/cargo/";
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
 function parse(version) {
@@ -34,7 +35,7 @@ function lockedToolkitVersions(path) {
     .filter((block) => /^name = "orca-plugin-toolkit"$/m.test(block))
     .map((block) => {
       const source = /^source = "([^"]+)"$/m.exec(block)?.[1] ?? "";
-      if (!source.startsWith("registry+")) throw new Error(`orca-plugin-toolkit in Cargo.lock must come from a registry+ source, got: ${source || "none"}`);
+      if (source !== TOOLKIT_SOURCE) throw new Error(`orca-plugin-toolkit in Cargo.lock must come from ${TOOLKIT_SOURCE}, got: ${source || "none"}`);
       const version = /^version = "([^"]+)"$/m.exec(block)?.[1];
       if (version === undefined) throw new Error("orca-plugin-toolkit in Cargo.lock has no version");
       return version;

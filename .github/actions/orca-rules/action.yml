@@ -65,7 +65,7 @@ runs:
         for f in lint/orca-lint.sh lint/deny-config.ts lint/rules/deny.toml scripts/install-lint-tools.sh; do
           [ -f ".orca-lint/$f" ] || { echo "::error::orca v$VERSION has no $f; bump orca-plugin-toolkit"; exit 1; }
         done
-        grep -q -- '--dest)' .orca-lint/scripts/install-lint-tools.sh || { echo "::error::orca v$VERSION install-lint-tools.sh lacks --dest; bump orca-plugin-toolkit"; exit 1; }
+        grep -q -- '--dest)' .orca-lint/scripts/install-lint-tools.sh || { echo "::error::orca v$VERSION install-lint-tools.sh lacks --dest; release an orca version whose install-lint-tools.sh supports --dest and raise MINIMUM_VERSION in orca-rules/resolve-version.mjs"; exit 1; }
         mv .orca-lint "$RUNNER_TEMP/orca"
         echo "root=$RUNNER_TEMP/orca" >> "$GITHUB_OUTPUT"
     - name: Install lint tools
