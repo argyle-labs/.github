@@ -12,6 +12,10 @@ inputs:
   registry-token:
     description: 'Gitea cargo registry token (pass `secrets.CI_REGISTRY_TOKEN`).'
     required: true
+  prewarm-token:
+    description: 'Gitea token with write on argyle-labs/.github (pass `secrets.ORCA_RELEASE_TOKEN`). When set and this run published orca-plugin-toolkit, dispatches sccache-prewarm for that version.'
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -53,10 +57,17 @@ runs:
     - name: Fetch dependencies (cargo fetch)
       uses: argyle-labs/.github/.github/actions/cargo-fetch@main
     - name: Publish crates in dependency order (publish-crates.sh)
+      id: publish
       shell: bash
       env:
         CARGO_REGISTRIES_GITEA_TOKEN: Bearer ${{ inputs.registry-token }}
-      run: scripts/publish-crates.sh
+      run: |
+        set -euo pipefail
+        log=$(mktemp)
+        scripts/publish-crates.sh | tee "$log"
+        # publish-crates.sh prints `publish <name> <version>` for each crate it
+        # uploads and `skip ...` for ones already in the registry.
+        echo "published=$(awk '$1 == "publish" { printf "%s ", $2 }' "$log")" >> "$GITHUB_OUTPUT"
     - name: Collect published crate names
       id: crates
       shell: bash
@@ -75,3 +86,16 @@ runs:
         token: ${{ inputs.registry-token }}
         type: cargo
         names: ${{ steps.crates.outputs.names }}
+    - name: Pre-warm sccache for the published toolkit (sccache-prewarm)
+      if: ${{ !cancelled() && steps.publish.outcome == 'success' && inputs.prewarm-token != '' && contains(format(' {0} ', steps.publish.outputs.published), ' orca-plugin-toolkit ') }}
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.prewarm-token }}
+        API: ${{ github.server_url }}/api/v1
+        VERSION: ${{ steps.rel.outputs.version }}
+      run: |
+        set -euo pipefail
+        jq -n --arg v "$VERSION" '{ref: "main", inputs: {toolkit_version: $v}}' \
+          | curl -fsSL -X POST -H "Authorization: token ${TOKEN}" -H "Content-Type: application/json" \
+              "${API}/repos/argyle-labs/.github/actions/workflows/sccache-prewarm.yml/dispatches" -d @- \
+          || echo "::warning title=sccache-prewarm::dispatch failed; plugin CI compiles toolkit $VERSION cold"
