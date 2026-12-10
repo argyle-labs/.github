@@ -1,0 +1,51 @@
+name: CI job — orca lint
+description: >
+  The whole `lint (orca)` job: checks out orca at the version this repo's
+  Cargo.lock pins for orca-plugin-toolkit (or `orca-version`), installs the
+  tools orca pins, and runs orca's lint/orca-lint.sh over this repo. All rule
+  definitions come from that orca version.
+
+inputs:
+  orca-version:
+    description: 'orca version whose rules apply; empty reads orca-plugin-toolkit from Cargo.lock.'
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Resolve orca version
+      id: orca
+      shell: bash
+      env:
+        ORCA_VERSION: ${{ inputs.orca-version }}
+      run: |
+        set -euo pipefail
+        version="$ORCA_VERSION"
+        if [ -z "$version" ]; then
+          version="$(awk '/^name = "orca-plugin-toolkit"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)"
+        fi
+        [ -n "$version" ] || { echo "::error::no orca-plugin-toolkit in Cargo.lock; set orca-version"; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - name: Checkout orca rules
+      uses: actions/checkout@v4
+      with:
+        repository: argyle-labs/orca
+        ref: v${{ steps.orca.outputs.version }}
+        path: .orca-lint
+    - name: Move orca rules out of the workspace
+      shell: bash
+      run: mv .orca-lint "$RUNNER_TEMP/orca"
+    - name: Install lint tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/orca/scripts/install-lint-tools.sh" "$RUNNER_TEMP/bin"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+    - name: orca lint
+      shell: bash
+      run: |
+        export t0=$SECONDS; trap 'echo "orca-lint|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
+        "$RUNNER_TEMP/orca/lint/orca-lint.sh"
