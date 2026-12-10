@@ -1,0 +1,34 @@
+name: CI job — no-compile lint
+description: >
+  The whole `lint (no-compile)` job: installs typos, taplo and cargo-machete
+  with the repo's pinned installer, then runs the repo's no-compile check.
+
+inputs:
+  installer:
+    description: 'Repo-relative installer that takes `--dest DIR tool...`.'
+    required: false
+    default: "scripts/install-lint-tools.sh"
+  check:
+    description: 'Repo-relative command that runs typos, taplo and cargo-machete.'
+    required: false
+    default: "scripts/check-no-compile.sh"
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Install lint tools
+      shell: bash
+      env:
+        INSTALLER: ${{ inputs.installer }}
+      run: |
+        set -euo pipefail
+        "./$INSTALLER" --dest /usr/local/bin typos taplo cargo-machete
+    - name: typos, taplo, cargo-machete
+      shell: bash
+      env:
+        CHECK: ${{ inputs.check }}
+      run: |
+        set -euo pipefail
+        "./$CHECK"

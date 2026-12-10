@@ -1,0 +1,35 @@
+name: CI job — cargo-deny
+description: >
+  The whole `lint (deny)` job: installs the pinned cargo-deny with the repo's
+  installer and runs the repo's deny command, which checks advisories,
+  licenses, sources and bans against the shared policy plus the repo baseline.
+
+inputs:
+  installer:
+    description: 'Repo-relative installer that takes `--dest DIR tool...`.'
+    required: false
+    default: "scripts/install-lint-tools.sh"
+  check:
+    description: 'Repo-relative command that runs cargo deny with the merged config.'
+    required: false
+    default: "scripts/cargo-deny.sh"
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Install cargo-deny
+      shell: bash
+      env:
+        INSTALLER: ${{ inputs.installer }}
+      run: |
+        set -euo pipefail
+        "./$INSTALLER" --dest /usr/local/bin cargo-deny
+    - name: cargo deny
+      shell: bash
+      env:
+        CHECK: ${{ inputs.check }}
+      run: |
+        set -euo pipefail
+        "./$CHECK"
