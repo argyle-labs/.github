@@ -6,7 +6,8 @@ description: >
   is false, into the
   `nextest-archive` artifact that job-rust-test runs, plus the `crate-selection`
   artifact naming those crates and the `crate-hashes` artifact the test job selects against; then those crates' doctests against the same
-  compiled tree. Skipped when no crate is selected. Run in the `ci-rust`
+  compiled tree. Skipped when no crate is selected, except that
+  `crate-selection.json` is always written (`[]` when empty). Run in the `ci-rust`
   container; checks out the repo itself.
 
 inputs:
@@ -179,10 +180,9 @@ runs:
         args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
         coverage: ${{ inputs.coverage }}
     - name: Write crate selection
-      if: ${{ steps.sel.outputs.selection != '' }}
       shell: bash
       env:
-        MISSING: ${{ steps.sel.outputs.missing }}
+        MISSING: ${{ steps.sel.outputs.selection != '' && steps.sel.outputs.missing || '[]' }}
       run: printf '%s\n' "$MISSING" > crate-selection.json
     - name: Upload crate selection artifact
       if: ${{ steps.sel.outputs.selection != '' }}

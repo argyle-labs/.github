@@ -36,6 +36,13 @@ inputs:
       hashes every shared action and workflow.
     required: false
     default: ""
+  paths:
+    description: >
+      Pathspecs, whitespace-separated, that replace the Rust defaults and the
+      include scan, for jobs whose inputs are not a Rust build (e.g. `'*.sh'
+      .shellcheckrc`). The calling workflow file and `actions` stay hashed.
+    required: false
+    default: ""
   working-directory:
     required: false
     default: "."
@@ -57,6 +64,7 @@ runs:
         EXTRA_PATHS: ${{ inputs.extra-paths }}
         WORKFLOW_FILE: ${{ inputs.workflow-file }}
         ACTIONS: ${{ inputs.actions }}
+        PATHS: ${{ inputs.paths }}
       run: |
         set -euo pipefail
         hash=$("$GITHUB_ACTION_PATH/hash.sh")

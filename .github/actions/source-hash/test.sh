@@ -50,4 +50,22 @@ if [ "$before" = "$(run)" ]; then
 else
   echo "ok: hash tracks a/schema/api.json"
 fi
+paths() { WORKFLOW_FILE=.github/workflows/ci.yml PATHS='*.json' bash "$script"; }
+before=$(paths)
+echo 'fn x() {}' > a/src/lib.rs
+git add -A
+if [ "$before" != "$(paths)" ]; then
+  echo "FAIL: paths hash tracks a/src/lib.rs outside its pathspecs" >&2
+  fail=1
+else
+  echo "ok: paths hash ignores files outside its pathspecs"
+fi
+echo '{"x":2}' > a/schema/api.json
+git add -A
+if [ "$before" = "$(paths)" ]; then
+  echo "FAIL: paths hash ignores a/schema/api.json" >&2
+  fail=1
+else
+  echo "ok: paths hash tracks a/schema/api.json"
+fi
 exit "$fail"
