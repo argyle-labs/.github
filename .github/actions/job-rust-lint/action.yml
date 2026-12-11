@@ -153,7 +153,7 @@ runs:
       if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/crate-select@main
       with:
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && '-noclippy' || '' }}
+        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && inputs.leg != 'checks' && '-noclippy' || '' }}
         image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }}
         workflow-file: ${{ inputs.workflow-file }}
         extra-paths: |
@@ -248,7 +248,7 @@ runs:
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
       with:
         mode: record-batch
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && '-noclippy' || '' }}
+        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && inputs.leg != 'checks' && '-noclippy' || '' }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}

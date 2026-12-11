@@ -79,9 +79,8 @@ runs:
           exit 1
         fi
     # The build's hashes, so a .github change landing mid-run cannot make this
-    # job select crates the build skipped. Absent from older builds: recompute.
+    # job select crates the build skipped.
     - name: Download crate hashes
-      continue-on-error: true
       uses: actions/download-artifact@v4
       with:
         name: crate-hashes
@@ -89,15 +88,15 @@ runs:
       id: buildhash
       shell: bash
       run: |
+        if [ ! -f crate-hashes.json ]; then
+          echo "::error title=crate-hashes::the crate-hashes artifact holds no crate-hashes.json"
+          exit 1
+        fi
         if [ -f crate-coverage ] && [ "$(tr -d '[:space:]' < crate-coverage)" != true ]; then
           echo "::error title=coverage::the build archived uninstrumented binaries; use job-rust-test with job-rust-build coverage 'false'"
           exit 1
         fi
-        if [ -f crate-hashes.json ]; then
-          echo "hashes=$(jq -c . crate-hashes.json)" >> "$GITHUB_OUTPUT"
-        else
-          echo "::notice title=crate-hashes missing::recomputing crate hashes"
-        fi
+        echo "hashes=$(jq -c . crate-hashes.json)" >> "$GITHUB_OUTPUT"
     - name: Select crates
       id: sel
       uses: argyle-labs/.github/.github/actions/crate-select@main

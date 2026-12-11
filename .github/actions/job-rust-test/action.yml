@@ -65,9 +65,8 @@ runs:
       id: toolkit
       uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
     # The build's hashes, so a .github change landing mid-run cannot make this
-    # job select crates the build skipped. Absent from older builds: recompute.
+    # job select crates the build skipped.
     - name: Download crate hashes
-      continue-on-error: true
       uses: actions/download-artifact@v4
       with:
         name: crate-hashes
@@ -75,19 +74,21 @@ runs:
       id: buildhash
       shell: bash
       run: |
-        if [ -f crate-hashes.json ]; then
-          echo "hashes=$(jq -c . crate-hashes.json)" >> "$GITHUB_OUTPUT"
-        else
-          echo "::notice title=crate-hashes missing::recomputing crate hashes"
-        fi
+        echo "hashes=$(jq -c . crate-hashes.json)" >> "$GITHUB_OUTPUT"
     - name: Pass marker key
       id: key
       shell: bash
       env:
         PARTITION: ${{ inputs.partition }}
       run: |
-        coverage=true
-        [ ! -f crate-coverage ] || coverage=$(tr -d '[:space:]' < crate-coverage)
+        if [ -f crate-coverage ]; then
+          coverage=$(tr -d '[:space:]' < crate-coverage)
+        elif [ -f crate-hashes.json ]; then
+          coverage=true
+        else
+          echo "::error title=crate-hashes::the crate-hashes artifact holds no crate-hashes.json"
+          exit 1
+        fi
         case "$coverage" in
           true) sfx="" ;;
           false) sfx="-nocov" ;;
