@@ -56,7 +56,11 @@ runs:
       run: |
         export t0=$SECONDS; trap 'echo "shellcheck|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
         read -ra files <<< "$LIST"
-        docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.9.0 ${files[@]+"${files[@]}"}
+        # The job may run in a container on the host's docker, where a bind mount of $PWD is empty.
+        ctr=$(docker create -w /mnt koalaman/shellcheck:v0.9.0 ${files[@]+"${files[@]}"})
+        trap 'rc=$?; docker rm -f "$ctr" >/dev/null; echo "shellcheck|$((SECONDS - t0))|$rc" >> /tmp/ci-phases' EXIT
+        docker cp . "$ctr:/mnt"
+        docker start -a "$ctr"
     - name: CI summary
       if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/ci-summary@main
