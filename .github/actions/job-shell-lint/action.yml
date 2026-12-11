@@ -2,7 +2,7 @@ name: CI job — shell lint
 description: >
   The whole `lint-shell` job: `bash -n` then shellcheck v0.9.0 over every
   tracked *.sh (or `files`). Runs on a host with docker; shellcheck runs from
-  the pinned koalaman/shellcheck:v0.9.0 image so results match the runners.
+  the pinned koalaman/shellcheck-alpine:v0.9.0 image so results match the runners.
 
 inputs:
   working-directory:
@@ -56,7 +56,11 @@ runs:
       run: |
         export t0=$SECONDS; trap 'echo "shellcheck|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
         read -ra files <<< "$LIST"
-        docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.9.0 ${files[@]+"${files[@]}"}
+        set -o pipefail
+        # docker talks to the runner host's daemon, which cannot see this job container's filesystem; stream the files in.
+        tar -cf - -- "${files[@]}" \
+          | docker run --rm -i koalaman/shellcheck-alpine:v0.9.0 \
+            sh -c 'mkdir -p /w && cd /w && tar -xf - && shellcheck "$@"' sh "${files[@]}"
     - name: CI summary
       if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/ci-summary@main
