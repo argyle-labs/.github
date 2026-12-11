@@ -2,7 +2,12 @@ name: CI job — no-compile lint
 description: >
   The whole `lint (no-compile)` job: orca-rules installs orca's pinned typos,
   taplo and cargo-machete, then runs typos and taplo with orca's configs and
-  cargo-machete over the workspace.
+  cargo-machete over the repo except the `.config/hakari.toml` workspace-hack
+  (hidden through `.git/info/exclude`).
+  A `cargo-machete` metadata ignore in any tracked manifest passes only with a
+  `<crate> <dependency> <reason>` line in `.config/lint/machete-ignores`
+  (reason: three or more words or an issue link; unused lines fail)
+  (`workspace` names `[workspace.metadata.cargo-machete]`).
 
 inputs:
   orca-version-floor:
@@ -34,16 +39,116 @@ runs:
       env:
         ORCA_ROOT: ${{ steps.rules.outputs.root }}
       run: taplo fmt --check --config "$ORCA_ROOT/taplo.toml"
-    - name: Refuse cargo-machete ignores
+    - name: Refuse unrecorded cargo-machete ignores
       if: ${{ !cancelled() && github.repository != 'argyle-labs/orca' }}
       shell: bash
+      env:
+        ALLOWLIST: .config/lint/machete-ignores
       run: |
         set -euo pipefail
-        if git grep -nE 'metadata[[:space:]]*\.[[:space:]]*"?cargo-machete"?|^[[:space:]]*"?cargo-machete"?[[:space:]]*=' -- '*Cargo.toml'; then
-          echo "::error::cargo-machete metadata ignores are not allowed"
-          exit 1
+        [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "::error::this step needs bash 4 or newer"; exit 1; }
+        command -v jq >/dev/null || { echo "::error::this step needs jq"; exit 1; }
+        declare -A allowed=() used=()
+        rc=0
+        if [ -f "$ALLOWLIST" ]; then
+          n=0
+          while IFS= read -r line || [ -n "$line" ]; do
+            n=$((n + 1))
+            line="${line%$'\r'}"
+            crate="" dep="" reason=""
+            read -r crate dep reason <<< "$line"
+            case "$crate" in ''|'#'*) continue ;; esac
+            read -ra words <<< "$reason"
+            if [ -z "$dep" ]; then
+              echo "::error file=$ALLOWLIST,line=$n::'$line' needs <crate> <dependency> <reason>"
+              rc=1
+            elif [ "${#words[@]}" -lt 3 ] && ! [[ "$reason" =~ https?://|#[0-9]+ ]]; then
+              echo "::error file=$ALLOWLIST,line=$n::the reason for '$crate $dep' needs at least three words or an issue link"
+              rc=1
+            elif [ -n "${allowed["$crate $dep"]:-}" ]; then
+              echo "::error file=$ALLOWLIST,line=$n::'$crate $dep' repeats line ${allowed["$crate $dep"]}"
+              rc=1
+            else
+              allowed["$crate $dep"]=$n
+            fi
+          done < "$ALLOWLIST"
         fi
+        manifests=$(git ls-files -- '*Cargo.toml')
+        while IFS= read -r manifest; do
+          [ -n "$manifest" ] || continue
+          json=$(taplo get -o json -f "$manifest")
+          if ! entries=$(jq -r '
+            def ign($t; $label):
+              ($t.metadata."cargo-machete".ignored // []) as $i
+              | if ($i | type) != "array" then error("\($label) cargo-machete.ignored is not an array")
+                else $i[] | if type != "string" then error("\($label) cargo-machete.ignored holds a non-string") else . end end;
+            (ign(.workspace // {}; "workspace") | "workspace \(.)"),
+            (.package as $p | ign($p // {}; "package") | "\($p.name // "") \(.)")' <<< "$json" 2>&1); then
+            echo "::error file=$manifest::${entries##*): }"
+            rc=1
+            continue
+          fi
+          while IFS= read -r entry; do
+            [ -n "$entry" ] || continue
+            if [ "${entry%% *}" = "" ]; then
+              echo "::error file=$manifest::cargo-machete ignore '${entry# }' in a manifest without package.name"
+              rc=1
+            elif [ -n "${allowed[$entry]:-}" ]; then
+              used["$entry"]=1
+            else
+              echo "::error file=$manifest::cargo-machete ignore '$entry' has no reason in $ALLOWLIST"
+              rc=1
+            fi
+          done <<< "$entries"
+        done <<< "$manifests"
+        for entry in "${!allowed[@]}"; do
+          if [ -z "${used[$entry]:-}" ]; then
+            echo "::error file=$ALLOWLIST,line=${allowed[$entry]}::'$entry' matches no cargo-machete ignore"
+            rc=1
+          fi
+        done
+        exit "$rc"
     - name: cargo-machete
       if: ${{ !cancelled() && hashFiles('Cargo.toml') != '' }}
       shell: bash
-      run: cargo machete
+      run: |
+        set -euo pipefail
+        hack=""
+        if [ -f .config/hakari.toml ]; then
+          command -v jq >/dev/null || { echo "::error::this step needs jq"; exit 1; }
+          hack=$(taplo get -o json -f .config/hakari.toml | jq -r '."hakari-package" // empty')
+        fi
+        if [ -n "$hack" ]; then
+          if ! meta=$(cargo metadata --locked --format-version 1 --no-deps); then
+            echo "::error file=Cargo.lock::cargo metadata --locked failed; commit an up-to-date Cargo.lock"
+            exit 1
+          fi
+          manifest=$(jq -r --arg n "$hack" '.packages[] | select(.name == $n) | .manifest_path' <<< "$meta")
+          if [ "$(grep -c . <<< "$manifest")" -ne 1 ]; then
+            echo "::error file=.config/hakari.toml::hakari-package '$hack' must match exactly one workspace member"
+            exit 1
+          fi
+          if ! grep -q '^### BEGIN HAKARI SECTION' "$manifest"; then
+            echo "::error file=$manifest::hakari-package '$hack' has no '### BEGIN HAKARI SECTION' marker; run cargo hakari generate"
+            exit 1
+          fi
+          dir=$(dirname "$manifest")
+          rel="${dir#"$PWD"/}"
+          if [ "$rel" = "$dir" ]; then
+            echo "::error file=$manifest::the hakari package must live in a subdirectory of the workspace"
+            exit 1
+          fi
+          nested=$(jq -r --arg d "$dir/" --arg n "$hack" '.packages[] | select(.name != $n and (.manifest_path | startswith($d))) | .name' <<< "$meta")
+          if [ -n "$nested" ]; then
+            echo "::error file=$manifest::crates nested under the hakari package would skip cargo-machete: ${nested//$'\n'/ }"
+            exit 1
+          fi
+          exclude=$(git rev-parse --git-path info/exclude)
+          mkdir -p "$(dirname "$exclude")"
+          touch "$exclude"
+          backup=$(mktemp)
+          cp "$exclude" "$backup"
+          trap 'cp "$backup" "$exclude" || echo "::error::could not restore $exclude"; rm -f "$backup"' EXIT
+          printf '\n/%s/\n' "$rel" >> "$exclude"
+        fi
+        cargo machete

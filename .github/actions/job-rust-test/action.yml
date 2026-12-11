@@ -64,24 +64,9 @@ runs:
     - name: Use latest released orca-plugin-toolkit
       id: toolkit
       uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
-    - name: Pass marker key
-      id: key
-      shell: bash
-      env:
-        PARTITION: ${{ inputs.partition }}
-      run: |
-        if [ -z "$PARTITION" ]; then
-          echo "job=test" >> "$GITHUB_OUTPUT"
-        elif [[ "$PARTITION" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ]; then
-          echo "job=test-${BASH_REMATCH[1]}-of-${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
-        else
-          echo "::error title=partition::'$PARTITION' is not <k>/<n> with 1 <= k <= n"
-          exit 1
-        fi
     # The build's hashes, so a .github change landing mid-run cannot make this
-    # job select crates the build skipped. Absent from older builds: recompute.
+    # job select crates the build skipped.
     - name: Download crate hashes
-      continue-on-error: true
       uses: actions/download-artifact@v4
       with:
         name: crate-hashes
@@ -89,10 +74,34 @@ runs:
       id: buildhash
       shell: bash
       run: |
-        if [ -f crate-hashes.json ]; then
-          echo "hashes=$(jq -c . crate-hashes.json)" >> "$GITHUB_OUTPUT"
+        echo "hashes=$(jq -c . crate-hashes.json)" >> "$GITHUB_OUTPUT"
+    - name: Pass marker key
+      id: key
+      shell: bash
+      env:
+        PARTITION: ${{ inputs.partition }}
+      run: |
+        if [ -f crate-coverage ]; then
+          coverage=$(tr -d '[:space:]' < crate-coverage)
+        elif [ -f crate-hashes.json ]; then
+          coverage=true
         else
-          echo "::notice title=crate-hashes missing::recomputing crate hashes"
+          echo "::error title=crate-hashes::the crate-hashes artifact holds no crate-hashes.json"
+          exit 1
+        fi
+        case "$coverage" in
+          true) sfx="" ;;
+          false) sfx="-nocov" ;;
+          *) echo "::error title=coverage::build recorded '$coverage', not true or false"; exit 1 ;;
+        esac
+        echo "coverage=$coverage" >> "$GITHUB_OUTPUT"
+        if [ -z "$PARTITION" ]; then
+          echo "job=test$sfx" >> "$GITHUB_OUTPUT"
+        elif [[ "$PARTITION" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ]; then
+          echo "job=test-${BASH_REMATCH[1]}-of-${BASH_REMATCH[2]}$sfx" >> "$GITHUB_OUTPUT"
+        else
+          echo "::error title=partition::'$PARTITION' is not <k>/<n> with 1 <= k <= n"
+          exit 1
         fi
     - name: Select crates
       id: sel
@@ -188,7 +197,7 @@ runs:
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
-    - name: Test + coverage (cargo nextest)
+    - name: Test (cargo nextest)
       if: ${{ steps.run.outputs.filter != '' }}
       uses: argyle-labs/.github/.github/actions/cargo-test@main
       with:
@@ -196,6 +205,7 @@ runs:
         doctests: 'false'
         nextest-args: --no-fail-fast --no-tests=pass ${{ steps.run.outputs.filter != 'all' && format('-E {0}', steps.run.outputs.filter) || '' }}
         partition: ${{ inputs.partition }}
+        coverage: ${{ steps.key.outputs.coverage }}
     - name: Record pass
       if: ${{ success() && steps.run.outputs.filter != '' }}
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main

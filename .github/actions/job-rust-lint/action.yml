@@ -84,6 +84,10 @@ inputs:
     description: 'Run one half of the job, for a 2-leg `matrix: leg: [clippy, checks]`: `clippy` is everything except `cargo-checks`; `checks` is `cargo-checks` alone. Empty runs both in one job. Each leg records its own pass marker and target-cache dir.'
     required: false
     default: ""
+  clippy:
+    description: "Run `cargo clippy` with `-D warnings` on the selected crates ('true' or 'false')."
+    required: false
+    default: "true"
   lock-check:
     description: 'Cargo.lock drift gate: `enforce` fails the job, `warn` annotates only.'
     required: false
@@ -97,7 +101,12 @@ runs:
       env:
         LEG: ${{ inputs.leg }}
         CHECKS: ${{ inputs.cargo-checks }}
+        CLIPPY: ${{ inputs.clippy }}
       run: |
+        case "$CLIPPY" in
+          true|false) ;;
+          *) echo "::error title=clippy::'$CLIPPY' is not true or false"; exit 1 ;;
+        esac
         case "$LEG" in
           ''|clippy|checks) ;;
           *) echo "::error title=leg::'$LEG' is not empty, clippy or checks"; exit 1 ;;
@@ -144,7 +153,7 @@ runs:
       if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/crate-select@main
       with:
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}
+        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && inputs.leg != 'checks' && '-noclippy' || '' }}
         image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }}
         workflow-file: ${{ inputs.workflow-file }}
         extra-paths: |
@@ -188,7 +197,7 @@ runs:
       if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
       uses: argyle-labs/.github/.github/actions/cargo-fmt@main
     - name: Clippy
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' && inputs.clippy == 'true' }}
       uses: argyle-labs/.github/.github/actions/cargo-clippy@main
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
@@ -239,7 +248,7 @@ runs:
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
       with:
         mode: record-batch
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}
+        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && inputs.leg != 'checks' && '-noclippy' || '' }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}
