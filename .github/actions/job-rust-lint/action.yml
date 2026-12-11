@@ -84,6 +84,10 @@ inputs:
     description: 'Run one half of the job, for a 2-leg `matrix: leg: [clippy, checks]`: `clippy` is everything except `cargo-checks`; `checks` is `cargo-checks` alone. Empty runs both in one job. Each leg records its own pass marker and target-cache dir.'
     required: false
     default: ""
+  clippy:
+    description: "Run `cargo clippy` with `-D warnings` on the selected crates ('true' or 'false')."
+    required: false
+    default: "true"
   lock-check:
     description: 'Cargo.lock drift gate: `enforce` fails the job, `warn` annotates only.'
     required: false
@@ -188,7 +192,7 @@ runs:
       if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
       uses: argyle-labs/.github/.github/actions/cargo-fmt@main
     - name: Clippy
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' && inputs.clippy == 'true' }}
       uses: argyle-labs/.github/.github/actions/cargo-clippy@main
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}

@@ -31,6 +31,10 @@ inputs:
     description: 'nextest shard `<k>/<n>` for a matrix of n test jobs; each shard keeps its own `test-<k>-of-<n>` pass marker and `lcov-<k>-of-<n>` artifact. job-rust-build''s `test-partitions` must be n.'
     required: false
     default: ""
+  coverage:
+    description: "Run the archive under cargo-llvm-cov ('true' or 'false'). Must match job-rust-build's `coverage`."
+    required: false
+    default: "true"
   build-jobs:
     description: 'CARGO_BUILD_JOBS. Empty keeps cargo''s default parallelism.'
     required: false
@@ -188,7 +192,7 @@ runs:
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
-    - name: Test + coverage (cargo nextest)
+    - name: Test (cargo nextest)
       if: ${{ steps.run.outputs.filter != '' }}
       uses: argyle-labs/.github/.github/actions/cargo-test@main
       with:
@@ -196,6 +200,7 @@ runs:
         doctests: 'false'
         nextest-args: --no-fail-fast --no-tests=pass ${{ steps.run.outputs.filter != 'all' && format('-E {0}', steps.run.outputs.filter) || '' }}
         partition: ${{ inputs.partition }}
+        coverage: ${{ inputs.coverage }}
     - name: Record pass
       if: ${{ success() && steps.run.outputs.filter != '' }}
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main

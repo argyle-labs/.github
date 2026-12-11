@@ -2,7 +2,8 @@ name: CI job — rust build
 description: >
   The whole `build` job: the test binaries of every crate without a `build` and
   `test` pass for its crate hash (crate-select: changed crates plus their
-  reverse dependents) compiled once, coverage-instrumented, into the
+  reverse dependents) compiled once, coverage-instrumented unless `coverage`
+  is false, into the
   `nextest-archive` artifact that job-rust-test runs, plus the `crate-selection`
   artifact naming those crates and the `crate-hashes` artifact the test job selects against; then those crates' doctests against the same
   compiled tree. Skipped when no crate is selected. Run in the `ci-rust`
@@ -53,6 +54,10 @@ inputs:
     description: 'Shard count n of the test job''s `partition` matrix; the skip then needs every `test-<k>-of-<n>` marker. Empty or 1 needs the single `test` marker.'
     required: false
     default: ""
+  coverage:
+    description: "Coverage-instrument the test archive ('true' or 'false'). Must match job-rust-test's `coverage`."
+    required: false
+    default: "true"
   doctests:
     description: 'Run `cargo test --doc` after the archive build, reusing its compiled crates.'
     required: false
@@ -160,6 +165,7 @@ runs:
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
+        coverage: ${{ inputs.coverage }}
     - name: Write crate selection
       if: ${{ steps.sel.outputs.selection != '' }}
       shell: bash
@@ -216,6 +222,7 @@ runs:
       shell: bash
       env:
         ARGS: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
+        COVERAGE: ${{ inputs.coverage }}
       run: |
         export t0=$SECONDS; trap 'echo "doctest|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
         read -ra args <<< "$ARGS"
@@ -224,11 +231,13 @@ runs:
           echo "::notice::No doc-comment code blocks in the selected library targets; skipping doctests" | tee -a "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
-        target=$(cargo metadata --locked --format-version 1 --no-deps | jq -r .target_directory)
-        cov_env=$(cargo llvm-cov show-env --export-prefix)
-        eval "$cov_env"
-        export CARGO_TARGET_DIR="$target/llvm-cov-target"
-        export LLVM_PROFILE_FILE="${RUNNER_TEMP:-/tmp}/doctest-%p-%m.profraw"
+        if [ "$COVERAGE" = true ]; then
+          target=$(cargo metadata --locked --format-version 1 --no-deps | jq -r .target_directory)
+          cov_env=$(cargo llvm-cov show-env --export-prefix)
+          eval "$cov_env"
+          export CARGO_TARGET_DIR="$target/llvm-cov-target"
+          export LLVM_PROFILE_FILE="${RUNNER_TEMP:-/tmp}/doctest-%p-%m.profraw"
+        fi
         cargo test --locked ${args[@]+"${args[@]}"} --doc
     - name: Plugin size check
       if: ${{ steps.sel.outputs.selection != '' && inputs.size-check == 'true' }}
