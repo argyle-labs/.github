@@ -2,9 +2,10 @@ name: CI job — no-compile lint
 description: >
   The whole `lint (no-compile)` job: orca-rules installs orca's pinned typos,
   taplo and cargo-machete, then runs typos and taplo with orca's configs and
-  cargo-machete over the workspace's crates except a hakari workspace-hack.
-  A `cargo-machete` metadata ignore passes only with a
+  cargo-machete over the repo except the `.config/hakari.toml` workspace-hack.
+  A `cargo-machete` metadata ignore in any tracked manifest passes only with a
   `<crate> <dependency> <reason>` line in `.config/lint/machete-ignores`
+  (reason: three or more words or an issue link; unused lines fail)
   (`workspace` names `[workspace.metadata.cargo-machete]`).
 
 inputs:
@@ -38,47 +39,92 @@ runs:
         ORCA_ROOT: ${{ steps.rules.outputs.root }}
       run: taplo fmt --check --config "$ORCA_ROOT/taplo.toml"
     - name: Refuse unrecorded cargo-machete ignores
-      if: ${{ !cancelled() && github.repository != 'argyle-labs/orca' && hashFiles('Cargo.toml') != '' }}
+      if: ${{ !cancelled() && github.repository != 'argyle-labs/orca' }}
       shell: bash
       env:
         ALLOWLIST: .config/lint/machete-ignores
       run: |
         set -euo pipefail
-        declare -A allowed=()
+        [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "::error::this step needs bash 4 or newer"; exit 1; }
+        declare -A allowed=() used=()
         rc=0
         if [ -f "$ALLOWLIST" ]; then
           n=0
           while IFS= read -r line || [ -n "$line" ]; do
             n=$((n + 1))
-            line="${line#"${line%%[![:space:]]*}"}"
-            case "$line" in ''|'#'*) continue ;; esac
+            line="${line%$'\r'}"
+            crate="" dep="" reason=""
             read -r crate dep reason <<< "$line"
-            if [ -z "${reason:-}" ]; then
+            case "$crate" in ''|'#'*) continue ;; esac
+            read -ra words <<< "$reason"
+            if [ -z "$dep" ]; then
               echo "::error file=$ALLOWLIST,line=$n::'$line' needs <crate> <dependency> <reason>"
               rc=1
-              continue
+            elif [ "${#words[@]}" -lt 3 ] && ! [[ "$reason" =~ https?://|#[0-9]+ ]]; then
+              echo "::error file=$ALLOWLIST,line=$n::the reason for '$crate $dep' needs at least three words or an issue link"
+              rc=1
+            else
+              allowed["$crate $dep"]=$n
             fi
-            allowed["$crate $dep"]=1
           done < "$ALLOWLIST"
         fi
-        while IFS= read -r entry; do
-          if [ -z "${allowed[$entry]:-}" ]; then
-            echo "::error::cargo-machete ignore '$entry' has no reason in $ALLOWLIST"
+        while IFS= read -r -d '' manifest; do
+          json=$(taplo get -o json -f "$manifest")
+          while IFS= read -r entry; do
+            [ -n "$entry" ] || continue
+            if [ "${entry%% *}" = "" ]; then
+              echo "::error file=$manifest::cargo-machete ignore '${entry# }' in a manifest without package.name"
+              rc=1
+            elif [ -n "${allowed[$entry]:-}" ]; then
+              used["$entry"]=1
+            else
+              echo "::error file=$manifest::cargo-machete ignore '$entry' has no reason in $ALLOWLIST"
+              rc=1
+            fi
+          done < <(jq -r '
+            (.workspace.metadata."cargo-machete".ignored // [] | .[] | "workspace \(.)"),
+            (.package as $p | $p.metadata."cargo-machete".ignored // [] | .[] | "\($p.name // "") \(.)")' <<< "$json")
+        done < <(git ls-files -z -- '*Cargo.toml')
+        for entry in "${!allowed[@]}"; do
+          if [ -z "${used[$entry]:-}" ]; then
+            echo "::error file=$ALLOWLIST,line=${allowed[$entry]}::'$entry' matches no cargo-machete ignore"
             rc=1
           fi
-        done < <(cargo metadata --format-version 1 --no-deps | jq -r '
-          (.metadata."cargo-machete".ignored // [] | .[] | "workspace \(.)"),
-          (.packages[] | .name as $n | .metadata."cargo-machete".ignored // [] | .[] | "\($n) \(.)")')
+        done
         exit "$rc"
     - name: cargo-machete
       if: ${{ !cancelled() && hashFiles('Cargo.toml') != '' }}
       shell: bash
       run: |
         set -euo pipefail
-        mapfile -t crates < <(cargo metadata --format-version 1 --no-deps \
-          | jq -r '.packages[] | select(.name | endswith("workspace-hack") | not) | .manifest_path' \
-          | while IFS= read -r manifest; do
-              grep -q '^### BEGIN HAKARI SECTION' "$manifest" || dirname "$manifest"
-            done)
-        [ "${#crates[@]}" -gt 0 ] || exit 0
-        cargo machete "${crates[@]}"
+        hack=""
+        if [ -f .config/hakari.toml ]; then
+          hack=$(taplo get -o json -f .config/hakari.toml | jq -r '."hakari-package" // empty')
+        fi
+        if [ -n "$hack" ]; then
+          meta=$(cargo metadata --locked --format-version 1 --no-deps)
+          manifests=$(jq -r --arg n "$hack" '.packages[] | select(.name == $n) | .manifest_path' <<< "$meta")
+          if [ "$(grep -c . <<< "$manifests")" -ne 1 ]; then
+            echo "::error file=.config/hakari.toml::hakari-package '$hack' must match exactly one workspace member"
+            exit 1
+          fi
+          if ! grep -q '^### BEGIN HAKARI SECTION' "$manifests"; then
+            echo "::error file=$manifests::'$hack' has no hakari-managed section"
+            exit 1
+          fi
+          dir=$(dirname "$manifests")
+          rel="${dir#"$PWD"/}"
+          if [ "$rel" = "$dir" ]; then
+            echo "::error file=$manifests::the hakari package must live in a subdirectory of the workspace"
+            exit 1
+          fi
+          backup="${RUNNER_TEMP:-/tmp}/machete-ignore.bak"
+          if [ -f .ignore ]; then
+            cp .ignore "$backup"
+            trap 'cp "$backup" .ignore' EXIT
+          else
+            trap 'rm -f .ignore' EXIT
+          fi
+          printf '\n/%s/\n' "$rel" >> .ignore
+        fi
+        cargo machete

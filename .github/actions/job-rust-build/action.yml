@@ -55,7 +55,7 @@ inputs:
     required: false
     default: ""
   coverage:
-    description: "Coverage-instrument the test archive ('true' or 'false'). Must match job-rust-test's `coverage`."
+    description: "Coverage-instrument the test archive ('true' or 'false'); job-rust-test reads it from the `crate-hashes` artifact."
     required: false
     default: "true"
   doctests:
@@ -92,11 +92,18 @@ runs:
       shell: bash
       env:
         N: ${{ inputs.test-partitions }}
+        COVERAGE: ${{ inputs.coverage }}
       run: |
+        case "$COVERAGE" in
+          true) sfx="" ;;
+          false) sfx="-nocov" ;;
+          *) echo "::error title=coverage::'$COVERAGE' is not true or false"; exit 1 ;;
+        esac
+        echo "suffix=$sfx" >> "$GITHUB_OUTPUT"
         if [ -z "$N" ] || [ "$N" = 1 ]; then
-          echo "jobs=test" >> "$GITHUB_OUTPUT"
+          echo "jobs=test$sfx" >> "$GITHUB_OUTPUT"
         elif [[ "$N" =~ ^[1-9][0-9]*$ ]]; then
-          echo "jobs=$(for k in $(seq 1 "$N"); do printf 'test-%s-of-%s ' "$k" "$N"; done)" >> "$GITHUB_OUTPUT"
+          echo "jobs=$(for k in $(seq 1 "$N"); do printf 'test-%s-of-%s%s ' "$k" "$N" "$sfx"; done)" >> "$GITHUB_OUTPUT"
         else
           echo "::error title=test-partitions::'$N' is not a positive integer"
           exit 1
@@ -105,7 +112,7 @@ runs:
       id: sel
       uses: argyle-labs/.github/.github/actions/crate-select@main
       with:
-        job: build
+        job: build${{ steps.shards.outputs.suffix }}
         also-require: ${{ steps.shards.outputs.jobs }}
         image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }}
         workflow-file: ${{ inputs.workflow-file }}
@@ -120,12 +127,17 @@ runs:
       shell: bash
       env:
         HASHES: ${{ steps.sel.outputs.hashes }}
-      run: printf '%s\n' "$HASHES" > crate-hashes.json
+        COVERAGE: ${{ inputs.coverage }}
+      run: |
+        printf '%s\n' "$HASHES" > crate-hashes.json
+        printf '%s\n' "$COVERAGE" > crate-coverage
     - name: Upload crate hashes artifact
       uses: actions/upload-artifact@v4
       with:
         name: crate-hashes
-        path: crate-hashes.json
+        path: |
+          crate-hashes.json
+          crate-coverage
         retention-days: 1
     - name: Reuse recorded passes
       if: ${{ steps.sel.outputs.selection == '' }}
@@ -253,7 +265,7 @@ runs:
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
       with:
         mode: record-batch
-        job: build
+        job: build${{ steps.shards.outputs.suffix }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}

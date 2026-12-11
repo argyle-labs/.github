@@ -101,7 +101,12 @@ runs:
       env:
         LEG: ${{ inputs.leg }}
         CHECKS: ${{ inputs.cargo-checks }}
+        CLIPPY: ${{ inputs.clippy }}
       run: |
+        case "$CLIPPY" in
+          true|false) ;;
+          *) echo "::error title=clippy::'$CLIPPY' is not true or false"; exit 1 ;;
+        esac
         case "$LEG" in
           ''|clippy|checks) ;;
           *) echo "::error title=leg::'$LEG' is not empty, clippy or checks"; exit 1 ;;
@@ -148,7 +153,7 @@ runs:
       if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/crate-select@main
       with:
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}
+        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && '-noclippy' || '' }}
         image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }}
         workflow-file: ${{ inputs.workflow-file }}
         extra-paths: |
@@ -243,7 +248,7 @@ runs:
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
       with:
         mode: record-batch
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}
+        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && '-noclippy' || '' }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}

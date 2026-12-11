@@ -89,6 +89,10 @@ runs:
       id: buildhash
       shell: bash
       run: |
+        if [ -f crate-coverage ] && [ "$(tr -d '[:space:]' < crate-coverage)" != true ]; then
+          echo "::error title=coverage::the build archived uninstrumented binaries; use job-rust-test with job-rust-build coverage 'false'"
+          exit 1
+        fi
         if [ -f crate-hashes.json ]; then
           echo "hashes=$(jq -c . crate-hashes.json)" >> "$GITHUB_OUTPUT"
         else
