@@ -2,8 +2,8 @@
 # Trusted harness, run as root in a fresh handshake container: sideload each
 # bin in the root-owned dir $1 (bins.json lists them) into a throwaway orca
 # daemon run as `plug`, and confirm through the trusted binary that the daemon
-# loaded it. Every query first checks that the port is held by the daemon root
-# started and no other process. Writes handshake = pass|fail to GITHUB_OUTPUT;
+# loaded it. Every query is bracketed by checks that the port is still held by
+# the sockets the daemon root started listened on. Writes handshake = pass|fail to GITHUB_OUTPUT;
 # exits 1 on fail.
 set -euo pipefail
 umask 022
@@ -18,7 +18,7 @@ jq() { /usr/bin/jq "$@"; }
 curl() { /usr/bin/curl "$@"; }
 handshake=fail
 base=/run/plugin-compat
-daemon_pid="" port=""
+daemon_pid="" daemon_inodes="" daemon_started="" port=""
 
 trap 'reap || true' EXIT
 
@@ -29,25 +29,29 @@ orca_unchanged() {
     || { echo "::error::orca binary changed since its checksum was verified"; return 1; }
 }
 
-# Processes holding a socket listening on $port, from this namespace's tables.
-listeners() {
-  local hex inodes inode fd
-  hex=$(printf '%04X' "$port")
-  inodes=$(awk -v p=":$hex" 'NR > 1 && $4 == "0A" && substr($2, length($2) - 4) == p { print $10 }' /proc/net/tcp /proc/net/tcp6 2> /dev/null | sort -u)
-  [ -n "$inodes" ] || return 0
-  for inode in $inodes; do
-    for fd in /proc/[0-9]*/fd/*; do
-      [ "$(readlink "$fd" 2> /dev/null)" = "socket:[$inode]" ] && echo "${fd#/proc/}" | cut -d/ -f1
-    done
-  done | sort -u
+# Inodes of the sockets listening on $port, from this namespace's tables.
+listener_inodes() {
+  awk -v p=":$(printf '%04X' "$port")" 'NR > 1 && $4 == "0A" && substr($2, length($2) - 4) == p { print $10 }' \
+    /proc/net/tcp /proc/net/tcp6 2> /dev/null | sort -u | tr '\n' ' '
 }
 
+uid_of() { awk '/^Uid:/ { print $2 }' "/proc/$1/status" 2> /dev/null; }
+started() { awk '{ print $22 }' "/proc/$1/stat" 2> /dev/null; }
+argv() { tr '\0' ' ' < "/proc/$1/cmdline" 2> /dev/null; }
+
+# The daemon is non-dumpable and root here lacks CAP_SYS_PTRACE, so its fds
+# are unreadable. Instead the port must still be held by exactly the sockets
+# it listened on when it was the only plug process, and the daemon must be the
+# same process: a rebind after killing it makes a new socket.
 daemon_holds_port() {
-  local held
-  held=$(listeners | tr '\n' ' ')
-  if [ "${held% }" != "$daemon_pid" ] || [ "$(readlink "/proc/$daemon_pid/exe" 2> /dev/null)" != "$ORCA_BIN" ]; then
-    echo "::error title=handshake::port $port is held by '${held% }', not the daemon root started (pid $daemon_pid)"
-    for p in $held; do echo "  $p: $(tr '\0' ' ' < "/proc/$p/cmdline" 2> /dev/null)"; done
+  local now p
+  now=$(listener_inodes)
+  if [ "$now" != "$daemon_inodes" ] || [ "$(started "$daemon_pid")" != "$daemon_started" ] \
+    || [ "$(uid_of "$daemon_pid")" != "$PLUG_UID" ] || [ "$(argv "$daemon_pid")" != "$ORCA_BIN daemon " ]; then
+    echo "::error title=handshake::port $port is not held by the daemon root started (pid $daemon_pid, sockets $daemon_inodes; now ${now:-none})"
+    for p in /proc/[0-9]*; do
+      [ "$(uid_of "${p#/proc/}")" = "$PLUG_UID" ] && echo "  plug pid ${p#/proc/}: $(argv "${p#/proc/}")"
+    done
     return 1
   fi
 }
@@ -108,7 +112,7 @@ install_and_verify() {
 # trusted orca binary is the daemon. It makes itself non-dumpable, which
 # leaves /proc/<pid> owned by root: its uid comes from status.
 start_daemon() {
-  local pids ready=false token
+  local pids others ready=false token
   [ -z "$(live_plug_processes)" ] || { echo "::error::plug processes exist before the daemon"; return 1; }
   (cd "$daemon_dir" && sandbox /bin/mkdir -m 0700 "$daemon_dir/home")
   port=$((20000 + RANDOM % 20000))
@@ -119,26 +123,34 @@ start_daemon() {
   for _ in $(seq 1 60); do
     sleep 1
     pids=$(for p in /proc/[0-9]*; do
-      [ "$(awk '/^Uid:/ { print $2 }' "$p/status" 2> /dev/null)" = "$PLUG_UID" ] \
-        && [ "$(readlink "$p/exe" 2> /dev/null)" = "$ORCA_BIN" ] && echo "${p#/proc/}"
+      [ "$(uid_of "${p#/proc/}")" = "$PLUG_UID" ] && [ "$(argv "${p#/proc/}")" = "$ORCA_BIN daemon " ] && echo "${p#/proc/}"
     done | tr '\n' ' ')
     pids=${pids% }
     [ -n "$pids" ] || break
-    [[ "$pids" =~ ^[0-9]+$ ]] || { echo "::error::more than one plug orca process: $pids"; return 1; }
+    [[ "$pids" =~ ^[0-9]+$ ]] || { echo "::error::more than one plug orca daemon: $pids"; return 1; }
     daemon_pid=$pids
     if (cd "$daemon_dir" && sandbox /usr/bin/test -s "$daemon_dir/home/secrets/loopback.token") \
-      && [ "$(listeners)" = "$daemon_pid" ] \
+      && [ -n "$(listener_inodes)" ] \
       && curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$port/api/health"; then
+      others=$(for p in /proc/[0-9]*; do
+        [ "$(uid_of "${p#/proc/}")" = "$PLUG_UID" ] && [ "${p#/proc/}" != "$daemon_pid" ] && echo "${p#/proc/}"
+      done | tr '\n' ' ')
+      [ -z "$others" ] || { echo "::error::plug processes besides the daemon at startup: $others"; return 1; }
+      daemon_inodes=$(listener_inodes)
+      daemon_started=$(started "$daemon_pid")
       ready=true
       break
     fi
   done
   if [ "$ready" != true ]; then
     echo "::error::orca v$ORCA_VERSION daemon did not come up"
+    for p in /proc/[0-9]*; do
+      [ "$(uid_of "${p#/proc/}")" = "$PLUG_UID" ] && echo "  plug pid ${p#/proc/}: $(argv "${p#/proc/}")"
+    done
     tail -n 40 "$query_home/daemon.log" | defang
     return 1
   fi
-  echo "daemon is pid $daemon_pid"
+  echo "daemon is pid $daemon_pid, listening on sockets $daemon_inodes"
   token=$(cd "$daemon_dir" && sandbox /bin/cat "$daemon_dir/home/secrets/loopback.token" < /dev/null) \
     || { echo "::error::cannot read the daemon's loopback token"; return 1; }
   install -d -m 0700 "$query_home/secrets"
