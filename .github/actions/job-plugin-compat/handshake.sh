@@ -6,6 +6,7 @@
 # started and no other process. Writes handshake = pass|fail to GITHUB_OUTPUT;
 # exits 1 on fail.
 set -euo pipefail
+umask 022
 
 : "${ORCA_VERSION:?}" "${ORCA_BIN:?}" "${ORCA_SHA256:?}" "${GITHUB_OUTPUT:?}"
 bins=$1
@@ -104,7 +105,8 @@ install_and_verify() {
 }
 
 # No plug process exists before this, so the one plug process running the
-# trusted orca binary is the daemon.
+# trusted orca binary is the daemon. It makes itself non-dumpable, which
+# leaves /proc/<pid> owned by root: its uid comes from status.
 start_daemon() {
   local pids ready=false token
   [ -z "$(live_plug_processes)" ] || { echo "::error::plug processes exist before the daemon"; return 1; }
@@ -117,7 +119,8 @@ start_daemon() {
   for _ in $(seq 1 60); do
     sleep 1
     pids=$(for p in /proc/[0-9]*; do
-      [ "$(stat -c %u "$p" 2> /dev/null)" = "$PLUG_UID" ] && [ "$(readlink "$p/exe" 2> /dev/null)" = "$ORCA_BIN" ] && echo "${p#/proc/}"
+      [ "$(awk '/^Uid:/ { print $2 }' "$p/status" 2> /dev/null)" = "$PLUG_UID" ] \
+        && [ "$(readlink "$p/exe" 2> /dev/null)" = "$ORCA_BIN" ] && echo "${p#/proc/}"
     done | tr '\n' ' ')
     pids=${pids% }
     [ -n "$pids" ] || break

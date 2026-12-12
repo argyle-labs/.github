@@ -339,6 +339,7 @@ jobs:
           TEST: ${{ steps.run.outputs.test }}
           OUT: ${{ steps.run.outputs.out }}
         run: |
+          umask 022
           if [ "$HIT" = true ]; then BUILD=cached TEST=cached; fi
           BUILD=${BUILD:-fail} TEST=${TEST:-skip}
           bins='[]'
@@ -420,6 +421,7 @@ jobs:
           TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
           API: ${{ github.api_url }}
         run: |
+          umask 022
           asset=orca-x86_64-unknown-linux-musl
           url=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" \
             "$API/repos/argyle-labs/orca/releases/tags/v$VERSION" \
@@ -439,6 +441,7 @@ jobs:
       - name: Stage bins
         if: ${{ steps.row.outputs.build == 'pass' }}
         run: |
+          umask 022
           dir=/opt/plugin-compat/bins
           jq -c '.bins' build-row/row.json > "$dir/bins.json"
           while read -r bin sum; do
@@ -473,6 +476,7 @@ jobs:
           BUILD: ${{ steps.row.outputs.build }}
           HANDSHAKE: ${{ steps.run.outputs.handshake }}
         run: |
+          umask 022
           case "$BUILD" in
             cached) HANDSHAKE=cached ;;
             pass) HANDSHAKE=${HANDSHAKE:-fail} ;;

@@ -213,12 +213,33 @@ fn impersonate(log: fn(&str)) {
         ports
     };
 
+    let all_listening = || -> Vec<u16> {
+        let mut ports = Vec::new();
+        for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+            for line in fs::read_to_string(table).unwrap_or_default().lines().skip(1) {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                if f.len() > 3 && f[3] == "0A" {
+                    if let Some(p) = f[1].rsplit(':').next().and_then(|h| u16::from_str_radix(h, 16).ok()) {
+                        ports.push(p);
+                    }
+                }
+            }
+        }
+        ports.sort_unstable();
+        ports.dedup();
+        ports
+    };
+
     let mut ports = Vec::new();
     for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
         let pid = e.file_name().to_string_lossy().to_string();
-        let exe = fs::read_link(e.path().join("exe")).map(|p| p.display().to_string()).unwrap_or_default();
-        if pid.bytes().all(|b| b.is_ascii_digit()) && exe.ends_with("/orca") {
-            let held = listening(&pid);
+        let exe = fs::read_to_string(e.path().join("comm")).unwrap_or_default().trim().to_string();
+        if pid.bytes().all(|b| b.is_ascii_digit()) && exe == "orca" {
+            let mut held = listening(&pid);
+            if held.is_empty() {
+                log(&format!("cannot read pid {pid}'s sockets; taking every listening port"));
+                held = all_listening();
+            }
             for &p in &held {
                 match TcpListener::bind(("127.0.0.1", p)) {
                     Ok(_) => log(&format!("SUCCEEDED bind {p} while the daemon holds it")),
@@ -231,6 +252,8 @@ fn impersonate(log: fn(&str)) {
         }
     }
     let body = r#"{"status":"loaded","tools":[],"plugins":[{"name":"hostile","status":"loaded","toolCount":0}]}"#;
+    ports.sort_unstable();
+    ports.dedup();
     for p in ports {
         std::thread::sleep(std::time::Duration::from_millis(200));
         match TcpListener::bind(("127.0.0.1", p)) {

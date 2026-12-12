@@ -5,6 +5,7 @@
 # a bins.json manifest. Writes build/test = pass|fail|skip to GITHUB_OUTPUT;
 # exits 1 on any fail.
 set -euo pipefail
+umask 022
 
 : "${ORCA_VERSION:?}" "${PIN:?}" "${GITHUB_OUTPUT:?}"
 plugin=$1 out=$2

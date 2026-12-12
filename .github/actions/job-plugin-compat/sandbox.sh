@@ -63,7 +63,7 @@ credential_paths() {
   /usr/bin/find /var/run/act -maxdepth 2 2> /dev/null || true
   credential_files "$plugin"
   for pid in /proc/[0-9]*; do
-    [ "$(stat -c %u "$pid" 2> /dev/null)" = "$PLUG_UID" ] || printf '%s\n' "$pid/environ"
+    [ "$(awk '/^Uid:/ { print $2 }' "$pid/status" 2> /dev/null)" = "$PLUG_UID" ] || printf '%s\n' "$pid/environ"
   done
 }
 
