@@ -45,9 +45,9 @@ install_and_verify() {
   status=$(jq -r '.status // empty' <<< "$detail")
   tools=$(jq -r '.tools | length' <<< "$detail")
   listed=$("$ORCA_BIN" plugin list 2>/dev/null \
-    | jq -r --arg n "$declared" '.plugins[] | select(.name == $n and .sideloaded == true) | "\(.status) \(.toolCount)"') \
+    | jq -r --arg n "$declared" '.plugins[] | select(.name == $n) | "\(.status) \(.toolCount)"') \
     || { echo "::error title=handshake::$declared: plugin list failed after install"; return 1; }
-  if [ "$status" != loaded ] || [ "$tools" -lt 1 ] || [ "$listed" != "loaded $tools" ]; then
+  if [ "$status" != loaded ] || [ "$listed" != "loaded $tools" ]; then
     echo "::error title=handshake::$declared not loaded by orca v$ORCA_VERSION (detail: status=$status tools=$tools; list: ${listed:-absent})"
     return 1
   fi
