@@ -15,15 +15,24 @@ name: Plugin compat
 #       ORCA_FETCH_TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
 #       CI_REGISTRY_USER: ${{ secrets.CI_REGISTRY_USER }}
 #       CI_REGISTRY_TOKEN: ${{ secrets.CI_REGISTRY_TOKEN }}
+#       CI_PASS_RO_S3_ACCESS_KEY: ${{ secrets.CI_PASS_RO_S3_ACCESS_KEY }}
+#       CI_PASS_RO_S3_SECRET_KEY: ${{ secrets.CI_PASS_RO_S3_SECRET_KEY }}
 #       CI_PASS_S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
 #       CI_PASS_S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
 #
 # The roster is the union of every non-archived argyle-labs repo with the
 # `plugin` topic (the marker orca's plugin catalog discovers by) and
 # job-plugin-compat/plugins.txt; `test:<fixture>` entries run a fixture from
-# job-plugin-compat/test/ instead. Plugin code runs sandboxed without any
-# secret or compiler cache credentials. Pass markers live in their own bucket
-# whose key (CI_PASS_S3_*) only the pre-build lookup and this summary hold.
+# job-plugin-compat/test/ instead.
+#
+# Plugin code never shares a container with a later trusted step:
+#   build      plugin pin, build and test as the unprivileged `plug`, with no
+#              secret; uploads the bins and a row its trusted steps write.
+#   handshake  a fresh container sideloads those bins into a throwaway daemon
+#              run as `plug`, checking the daemon holds its port on every query.
+#   summary    never runs plugin code; the only job holding the pass-marker
+#              write key (CI_PASS_S3_*). The pre-build lookup reads markers
+#              with a read-only key (CI_PASS_RO_S3_*).
 
 on:
   workflow_call:
@@ -65,6 +74,10 @@ on:
         required: true
       CI_REGISTRY_TOKEN:
         required: true
+      CI_PASS_RO_S3_ACCESS_KEY:
+        required: false
+      CI_PASS_RO_S3_SECRET_KEY:
+        required: false
       CI_PASS_S3_ACCESS_KEY:
         required: false
       CI_PASS_S3_SECRET_KEY:
@@ -118,9 +131,11 @@ jobs:
   discover:
     runs-on: ubuntu-latest
     outputs:
-      plugins: ${{ steps.list.outputs.plugins }}
+      legs: ${{ steps.list.outputs.legs }}
       version: ${{ steps.list.outputs.version }}
       actions-sha: ${{ steps.list.outputs.actions-sha }}
+      nonce: ${{ steps.list.outputs.nonce }}
+      orca-sha256: ${{ steps.list.outputs.orca-sha256 }}
     steps:
       - name: Fetch shared CI actions
         uses: actions/checkout@v4
@@ -138,9 +153,27 @@ jobs:
           API: ${{ github.api_url }}
           PLUGINS: ${{ inputs.plugins }}
           VERSION: ${{ inputs.orca-version }}
+          ORCA_SHA256: ${{ inputs.orca-sha256 }}
         run: |
-          echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
-          echo "actions-sha=$(git -C .ci rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          version=${VERSION#v}
+          {
+            echo "version=$version"
+            echo "actions-sha=$(git -C .ci rev-parse HEAD)"
+            echo "nonce=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          } >> "$GITHUB_OUTPUT"
+          if [ -n "$ORCA_SHA256" ]; then
+            want=$ORCA_SHA256
+          else
+            asset=orca-x86_64-unknown-linux-musl
+            url=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" \
+              "$API/repos/argyle-labs/orca/releases/tags/v$version" \
+              | jq -r --arg n "$asset.sha256" '.assets[] | select(.name == $n) | .browser_download_url')
+            [ -n "$url" ] || { echo "::error::orca v$version has no $asset.sha256 asset"; exit 1; }
+            want=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" "$url" | cut -d' ' -f1)
+            echo "::warning title=orca checksum::no orca-sha256 input; $asset checked only against its release .sha256"
+          fi
+          [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::expected orca sha256 is not a sha256: '$want'"; exit 1; }
+          echo "orca-sha256=$want" >> "$GITHUB_OUTPUT"
           entries=$PLUGINS
           if [ -z "${entries//[[:space:]]/}" ]; then
             entries=$(grep -v '^#' .ci/.github/actions/job-plugin-compat/plugins.txt)
@@ -155,13 +188,30 @@ jobs:
               page=$((page + 1))
             done
           fi
-          json=$(tr -s '[:space:]' '\n' <<< "$entries" | sed '/^$/d' | sort -u | jq -R . | jq -cs .)
-          [ "$(jq length <<< "$json")" -gt 0 ] || { echo "::error::no plugins to test"; exit 1; }
-          echo "plugins=$json" >> "$GITHUB_OUTPUT"
-          echo "$(jq length <<< "$json") plugins: $json"
+          legs='[]'
+          while IFS= read -r entry; do
+            repo=${entry%%@*} ref=main fixture=""
+            [ "$repo" = "$entry" ] || ref=${entry#*@}
+            case "$repo" in test:*) fixture=${repo#test:} ;; esac
+            if [ -n "$fixture" ]; then
+              [[ "$fixture" =~ ^[a-z0-9-]+$ ]] || { echo "::error::bad fixture '$entry'"; exit 1; }
+            else
+              [[ "$repo" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::bad repo '$entry'"; exit 1; }
+            fi
+            [[ "$ref" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::bad ref '$entry'"; exit 1; }
+            id=$(printf '%s' "$entry" | sha256sum | cut -c1-16)
+            legs=$(jq -c --arg e "$entry" --arg r "$repo" --arg f "$ref" --arg x "$fixture" --arg i "$id" \
+              '. + [{entry: $e, repo: $r, ref: $f, fixture: $x, id: $i}]' <<< "$legs")
+          done < <(tr -s '[:space:]' '\n' <<< "$entries" | sed '/^$/d' | sort -u)
+          [ "$(jq length <<< "$legs")" -gt 0 ] || { echo "::error::no plugins to test"; exit 1; }
+          [ "$(jq '[.[].id] | unique | length' <<< "$legs")" = "$(jq length <<< "$legs")" ] \
+            || { echo "::error::two roster entries share an id"; exit 1; }
+          echo "legs=$legs" >> "$GITHUB_OUTPUT"
+          echo "$(jq length <<< "$legs") plugins: $(jq -c 'map(.entry)' <<< "$legs")"
 
-  compat:
+  build:
     needs: discover
+    name: build (${{ matrix.leg.entry }})
     runs-on: ubuntu-latest
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
@@ -172,7 +222,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ inputs.max-parallel }}
       matrix:
-        plugin: ${{ fromJSON(needs.discover.outputs.plugins) }}
+        leg: ${{ fromJSON(needs.discover.outputs.legs) }}
     steps:
       - name: Fetch shared CI actions
         uses: actions/checkout@v4
@@ -183,45 +233,266 @@ jobs:
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
           persist-credentials: false
 
-      - name: Plugin
-        id: p
+      - name: Checkout ${{ matrix.leg.repo }}@${{ matrix.leg.ref }}
+        if: ${{ matrix.leg.fixture == '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: argyle-labs/${{ matrix.leg.repo }}
+          ref: ${{ matrix.leg.ref }}
+          path: plugin
+          token: ${{ secrets.ORCA_FETCH_TOKEN }}
+          persist-credentials: false
+
+      - name: Fixture ${{ matrix.leg.fixture }}
+        if: ${{ matrix.leg.fixture != '' }}
         env:
           BASH_ENV: ""
-          ENTRY: ${{ matrix.plugin }}
+          FIXTURE: ${{ matrix.leg.fixture }}
         run: |
-          repo=${ENTRY%%@*}
-          ref=main
-          [ "$repo" = "$ENTRY" ] || ref=${ENTRY#*@}
-          fixture=""
-          case "$repo" in test:*) fixture=${repo#test:} ;; esac
-          slug=$(printf '%s' "$ENTRY" | tr -c 'A-Za-z0-9._-' '_')
-          printf 'repo=%s\nref=%s\nfixture=%s\nslug=%s\n' "$repo" "$ref" "$fixture" "$slug" >> "$GITHUB_OUTPUT"
+          src=.ci/.github/actions/job-plugin-compat/test/$FIXTURE
+          [ -d "$src" ] || { echo "::error::no fixture $FIXTURE"; exit 1; }
+          rm -rf plugin
+          cp -R "$src" plugin
+          git -C plugin init -q
+          git -C plugin add -A
+          git -C plugin -c user.name=ci -c user.email=ci@localhost commit -qm "fixture $FIXTURE"
 
-      - name: Compat ${{ matrix.plugin }}
-        uses: ./.ci/.github/actions/job-plugin-compat
+      - name: Pass key
+        id: key
+        env:
+          BASH_ENV: ""
+          VERSION: ${{ needs.discover.outputs.version }}
+          PIN: ${{ inputs.pin }}
+          ACTIONS: ${{ needs.discover.outputs.actions-sha }}
+          ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
+        run: |
+          [ "$(id -u)" = 0 ] \
+            || { echo "::error::plugin compat runs as root, to drop plugin code to its own user"; exit 1; }
+          here=$(git -C .ci rev-parse HEAD)
+          [ "$here" = "$ACTIONS" ] \
+            || { echo "::error::actions checkout is $here, the workflow resolved $ACTIONS"; exit 1; }
+          . .ci/.github/actions/job-plugin-compat/sandbox.sh
+          sha=$(git -C plugin rev-parse HEAD)
+          toolchain=""
+          for f in plugin/rust-toolchain.toml plugin/rust-toolchain; do
+            if [ -e "$f" ] || [ -L "$f" ]; then
+              toolchain=$(safe_read "$f") || { echo "::error::$f is not a regular file under 64 KiB"; exit 1; }
+              break
+            fi
+          done
+          [ -n "$toolchain" ] || toolchain=$(cd / && rustc --version)
+          toolchain=$(printf '%s' "$toolchain" | sha256sum | cut -d' ' -f1)
+          hash=$(printf '%s|%s|%s|%s|%s|%s' "$sha" "$VERSION" "$PIN" "$ORCA_SHA256" "$ACTIONS" "$toolchain" \
+            | sha256sum | cut -d' ' -f1)
+          printf 'sha=%s\ntoolchain=%s\nhash=%s\n' "$sha" "$toolchain" "$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Pass cache
+        id: pass
+        uses: ./.ci/.github/actions/ci-pass-cache
         with:
-          entry: ${{ matrix.plugin }}
-          repo: ${{ steps.p.outputs.repo }}
-          ref: ${{ steps.p.outputs.ref }}
-          fixture: ${{ steps.p.outputs.fixture }}
-          actions-sha: ${{ needs.discover.outputs.actions-sha }}
-          orca-version: ${{ needs.discover.outputs.version }}
-          orca-sha256: ${{ inputs.orca-sha256 }}
-          pin: ${{ inputs.pin }}
-          orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
-          pass-access-key: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
-          pass-secret-key: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
-          pass-endpoint: ${{ vars.SCCACHE_ENDPOINT }}
+          mode: check
+          job: plugin-compat-v2-${{ matrix.leg.repo }}
+          hash: ${{ steps.key.outputs.hash }}
+          bucket: ci-pass-plugin-compat
+          endpoint: ${{ vars.SCCACHE_ENDPOINT }}
+          access-key: ${{ secrets.CI_PASS_RO_S3_ACCESS_KEY }}
+          secret-key: ${{ secrets.CI_PASS_RO_S3_SECRET_KEY }}
+
+      - name: Build and test (sandboxed)
+        id: run
+        if: ${{ steps.pass.outputs.hit != 'true' }}
+        env:
+          BASH_ENV: ""
+          ORCA_VERSION: ${{ needs.discover.outputs.version }}
+          PIN: ${{ inputs.pin }}
+        run: |
+          install -d -m 0755 -o root -g root compat-out
+          out=$(mktemp -d "$PWD/compat-out/bins.XXXXXX")
+          chmod 0755 "$out"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+          /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/build.sh "$PWD/plugin" "$out"
+
+      - name: Reap plugin processes
+        if: ${{ always() }}
+        run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/sandbox.sh reap
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.run.outputs.build == 'pass' }}
+        with:
+          name: pc-${{ needs.discover.outputs.nonce }}-bin-${{ matrix.leg.id }}
+          path: ${{ steps.run.outputs.out }}
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Build row
+        if: ${{ always() }}
+        env:
+          BASH_ENV: ""
+          ENTRY: ${{ matrix.leg.entry }}
+          ID: ${{ matrix.leg.id }}
+          SHA: ${{ steps.key.outputs.sha }}
+          TOOLCHAIN: ${{ steps.key.outputs.toolchain }}
+          HASH: ${{ steps.key.outputs.hash }}
+          ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
+          HIT: ${{ steps.pass.outputs.hit }}
+          BUILD: ${{ steps.run.outputs.build }}
+          TEST: ${{ steps.run.outputs.test }}
+          OUT: ${{ steps.run.outputs.out }}
+        run: |
+          if [ "$HIT" = true ]; then BUILD=cached TEST=cached; fi
+          BUILD=${BUILD:-fail} TEST=${TEST:-skip}
+          bins='[]'
+          [ "$BUILD" != pass ] || bins=$(jq -c . "$OUT/bins.json")
+          install -d -m 0755 -o root -g root compat-row
+          jq -n --arg entry "$ENTRY" --arg id "$ID" --arg sha "$SHA" --arg toolchain "$TOOLCHAIN" --arg hash "$HASH" \
+            --arg orca_sha256 "$ORCA_SHA256" --arg build "$BUILD" --arg test "$TEST" --argjson bins "$bins" \
+            '{entry: $entry, id: $id, sha: $sha, toolchain: $toolchain, hash: $hash, orca_sha256: $orca_sha256,
+              build: $build, test: $test, bins: $bins}' > compat-row/row.json
+          cat compat-row/row.json
 
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: compat-status-${{ steps.p.outputs.slug }}
-          path: compat-status/
+          name: pc-${{ needs.discover.outputs.nonce }}-build-${{ matrix.leg.id }}
+          path: compat-row/row.json
+          if-no-files-found: error
+          retention-days: 3
+
+  handshake:
+    needs: [discover, build]
+    if: ${{ always() && needs.discover.result == 'success' }}
+    name: handshake (${{ matrix.leg.entry }})
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
+      credentials:
+        username: ${{ secrets.CI_REGISTRY_USER }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.max-parallel }}
+      matrix:
+        leg: ${{ fromJSON(needs.discover.outputs.legs) }}
+    steps:
+      - name: Fetch shared CI actions
+        uses: actions/checkout@v4
+        with:
+          repository: argyle-labs/.github
+          ref: ${{ needs.discover.outputs.actions-sha }}
+          path: .ci
+          token: ${{ secrets.ORCA_FETCH_TOKEN }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: pc-${{ needs.discover.outputs.nonce }}-build-${{ matrix.leg.id }}
+          path: build-row
+
+      - name: Build result
+        id: row
+        env:
+          BASH_ENV: ""
+          ENTRY: ${{ matrix.leg.entry }}
+        run: |
+          [ "$(id -u)" = 0 ] \
+            || { echo "::error::plugin compat runs as root, to drop plugin code to its own user"; exit 1; }
+          build=missing
+          if [ -f build-row/row.json ] && [ "$(jq -r .entry build-row/row.json)" = "$ENTRY" ]; then
+            build=$(jq -r '.build' build-row/row.json)
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "build: $build"
+
+      - uses: actions/download-artifact@v4
+        if: ${{ steps.row.outputs.build == 'pass' }}
+        with:
+          name: pc-${{ needs.discover.outputs.nonce }}-bin-${{ matrix.leg.id }}
+          path: bins-in
+
+      - name: Fetch orca ${{ needs.discover.outputs.version }}
+        id: orca
+        if: ${{ steps.row.outputs.build == 'pass' }}
+        env:
+          BASH_ENV: ""
+          VERSION: ${{ needs.discover.outputs.version }}
+          WANT: ${{ needs.discover.outputs.orca-sha256 }}
+          TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
+          API: ${{ github.api_url }}
+        run: |
+          asset=orca-x86_64-unknown-linux-musl
+          url=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" \
+            "$API/repos/argyle-labs/orca/releases/tags/v$VERSION" \
+            | jq -r --arg n "$asset" '.assets[] | select(.name == $n) | .browser_download_url')
+          [ -n "$url" ] || { echo "::error::orca v$VERSION has no $asset asset"; exit 1; }
+          dir=/opt/plugin-compat
+          rm -rf "$dir"
+          install -d -m 0755 -o root -g root "$dir" "$dir/bins"
+          dl=$(mktemp -d "$dir/dl.XXXXXX")
+          curl -fsSL --retry 3 -H "Authorization: token $TOKEN" -o "$dl/orca" "$url"
+          install -m 0555 -o root -g root "$dl/orca" "$dir/orca"
+          rm -rf "$dl"
+          got=$(sha256sum "$dir/orca" | cut -d' ' -f1)
+          [ "$got" = "$WANT" ] || { echo "::error::$asset checksum mismatch: want $WANT, got $got"; exit 1; }
+          echo "bin=$dir/orca" >> "$GITHUB_OUTPUT"
+
+      - name: Stage bins
+        if: ${{ steps.row.outputs.build == 'pass' }}
+        run: |
+          dir=/opt/plugin-compat/bins
+          jq -c '.bins' build-row/row.json > "$dir/bins.json"
+          while read -r bin sum; do
+            [[ "$bin" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::bad bin name '$bin'"; exit 1; }
+            [ -f "bins-in/$bin" ] && [ ! -L "bins-in/$bin" ] || { echo "::error::artifact has no $bin"; exit 1; }
+            install -m 0555 -o root -g root "bins-in/$bin" "$dir/$bin"
+            got=$(sha256sum "$dir/$bin" | cut -d' ' -f1)
+            [ "$got" = "$sum" ] || { echo "::error::$bin is $got, the build recorded $sum"; exit 1; }
+          done < <(jq -r '.[] | "\(.bin) \(.sha256)"' "$dir/bins.json")
+          rm -rf bins-in
+
+      - name: Handshake (sandboxed)
+        id: run
+        if: ${{ steps.row.outputs.build == 'pass' }}
+        env:
+          BASH_ENV: ""
+          ORCA_VERSION: ${{ needs.discover.outputs.version }}
+          ORCA_BIN: ${{ steps.orca.outputs.bin }}
+          ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
+        run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/handshake.sh /opt/plugin-compat/bins
+
+      - name: Reap plugin processes
+        if: ${{ always() }}
+        run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/sandbox.sh reap
+
+      - name: Handshake row
+        if: ${{ always() }}
+        env:
+          BASH_ENV: ""
+          ENTRY: ${{ matrix.leg.entry }}
+          ID: ${{ matrix.leg.id }}
+          BUILD: ${{ steps.row.outputs.build }}
+          HANDSHAKE: ${{ steps.run.outputs.handshake }}
+        run: |
+          case "$BUILD" in
+            cached) HANDSHAKE=cached ;;
+            pass) HANDSHAKE=${HANDSHAKE:-fail} ;;
+            *) HANDSHAKE=skip ;;
+          esac
+          install -d -m 0755 -o root -g root compat-row
+          jq -n --arg entry "$ENTRY" --arg id "$ID" --arg handshake "$HANDSHAKE" \
+            '{entry: $entry, id: $id, handshake: $handshake}' > compat-row/row.json
+          cat compat-row/row.json
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: pc-${{ needs.discover.outputs.nonce }}-handshake-${{ matrix.leg.id }}
+          path: compat-row/row.json
+          if-no-files-found: error
           retention-days: 3
 
   summary:
-    needs: [discover, compat]
+    needs: [discover, build, handshake]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -234,17 +505,27 @@ jobs:
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
+        if: ${{ needs.discover.result == 'success' }}
         with:
+          pattern: pc-${{ needs.discover.outputs.nonce }}-build-*
+          path: status
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.discover.result == 'success' }}
+        with:
+          pattern: pc-${{ needs.discover.outputs.nonce }}-handshake-*
           path: status
       - name: Compat table
         env:
           BASH_ENV: ""
           ACTIONS_SHA: ${{ needs.discover.outputs.actions-sha }}
           VERSION: ${{ needs.discover.outputs.version }}
-          EXPECTED: ${{ needs.discover.outputs.plugins }}
+          LEGS: ${{ needs.discover.outputs.legs }}
+          NONCE: ${{ needs.discover.outputs.nonce }}
           DISCOVER: ${{ needs.discover.result }}
-          COMPAT: ${{ needs.compat.result }}
-          ORCA_SHA256: ${{ inputs.orca-sha256 }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          HANDSHAKE_RESULT: ${{ needs.handshake.result }}
+          ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
+          ORCA_SHA256_INPUT: ${{ inputs.orca-sha256 }}
           PIN: ${{ inputs.pin }}
           ENDPOINT: ${{ vars.SCCACHE_ENDPOINT }}
           S3_REGION: ${{ vars.SCCACHE_REGION || 'garage' }}

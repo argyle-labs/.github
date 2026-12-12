@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Trusted harness, run as root in the build job: pin, build and test the
+# plugin checked out at $1 as `plug` (sandbox.sh), reaping and auditing after
+# every phase, then copy its orca bin targets into the root-owned dir $2 with
+# a bins.json manifest. Writes build/test = pass|fail|skip to GITHUB_OUTPUT;
+# exits 1 on any fail.
+set -euo pipefail
+
+: "${ORCA_VERSION:?}" "${PIN:?}" "${GITHUB_OUTPUT:?}"
+plugin=$1 out=$2
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=sandbox.sh
+. "$here/sandbox.sh"
+
+jq() { /usr/bin/jq "$@"; }
+build=skip test=skip
+max_bin=$((512 * 1024 * 1024))
+
+trap 'reap || true' EXIT
+
+# Workflow commands are recognised at the start of a line; plugin output must
+# not set step outputs, env or masks.
+defang() { sed -u 's/^\([[:space:]]*\)::/\1: :/'; }
+
+# Runs one sandboxed phase, then reaps and audits; a phase that leaves plug
+# able to write or read anything new fails however it exited.
+phase() {
+  local name=$1 rc=0; shift
+  echo "::group::$name"
+  "$@" 2>&1 | defang || rc=$?
+  reap || rc=1
+  audit "$plugin" || rc=1
+  echo "::endgroup::"
+  return "$rc"
+}
+
+in_plugin() { (cd "$plugin" && sandbox "$@" < /dev/null); }
+
+build_plugin() {
+  in_plugin /bin/bash -c 'set -e; if [ -f ui/package.json ]; then (cd ui && npm ci && npm run build); fi; cargo build --release'
+}
+
+metadata() {
+  in_plugin /usr/bin/timeout -k 5 300 cargo metadata --no-deps --format-version 1 > "$out/metadata.json"
+}
+
+# plug is reaped, so nothing moves under root while it copies; a bin that
+# resolves anywhere but its own target path is refused.
+collect() {
+  local release real entry bin pkg size sum manifest='[]'
+  release=$(realpath -e "$plugin")/target/release
+  mapfile -t entries < <(jq -r '.packages[] | select(.metadata.orca != null) | .name as $p | .targets[] | select(.kind | index("bin")) | "\(.name) \($p)"' "$out/metadata.json")
+  [ "${#entries[@]}" -gt 0 ] || { echo "::error::no bin target in a package with [package.metadata.orca]"; return 1; }
+  for entry in "${entries[@]}"; do
+    bin=${entry% *} pkg=${entry#* }
+    if ! [[ "$bin" =~ ^[A-Za-z0-9_-]+$ && "$pkg" =~ ^[A-Za-z0-9_-]+$ ]]; then
+      echo "::error::bad bin or package name '$entry'"
+      return 1
+    fi
+    real=$(realpath -e "$release/$bin" 2> /dev/null) || { echo "::error::$bin was not built"; return 1; }
+    if [ "$real" != "$release/$bin" ] || [ ! -f "$real" ] || [ -L "$release/$bin" ]; then
+      echo "::error::$bin resolves to $real, not a regular file at $release/$bin; refused"
+      return 1
+    fi
+    size=$(stat -c %s -- "$real")
+    [ "$size" -le "$max_bin" ] || { echo "::error::$bin is $size bytes, over $max_bin"; return 1; }
+    install -m 0444 -o root -g root -- "$real" "$out/$bin"
+    sum=$(sha256sum "$out/$bin" | cut -d' ' -f1)
+    manifest=$(jq -c --arg b "$bin" --arg p "$pkg" --arg s "$sum" '. + [{bin: $b, package: $p, sha256: $s}]' <<< "$manifest")
+    echo "$bin ($pkg): $sum"
+  done
+  rm -f "$out/metadata.json"
+  printf '%s\n' "$manifest" > "$out/bins.json"
+}
+
+plug_user
+reap
+chown -RhP "$PLUG:$PLUG" "$plugin"
+harden "$plugin"
+
+if phase pin in_plugin PIN="$PIN" VERSION="$ORCA_VERSION" /bin/bash "$here/prepare.sh" \
+  && phase build build_plugin \
+  && phase metadata metadata \
+  && collect; then
+  build=pass
+  if phase test in_plugin cargo test; then test=pass; else test=fail; fi
+else
+  build=fail
+  rm -f "$out"/*
+fi
+
+printf 'build=%s\ntest=%s\n' "$build" "$test" >> "$GITHUB_OUTPUT"
+[ "$build" = pass ] && [ "$test" = pass ]

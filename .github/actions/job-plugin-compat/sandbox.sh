@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs plugin code as the unprivileged user `plug`. Sourced by compat.sh;
-# `sandbox.sh reap` kills every `plug` process and fails if any survive.
+# Runs plugin code as the unprivileged user `plug`. Sourced by build.sh and
+# handshake.sh; `sandbox.sh reap` kills every `plug` process and fails if any
+# survive.
 set -euo pipefail
 
 PLUG=plug
@@ -32,23 +33,79 @@ sandbox() {
       ${extra[@]+"${extra[@]}"} "$@"
 }
 
-# Everything `plug` may write outside its home and the plugin checkout,
-# including /tmp (the runner's RUNNER_TEMP).
+# Everything `plug` may write outside its home and its work dir (the plugin
+# checkout or the daemon dir), including /tmp (the runner's RUNNER_TEMP) and
+# the IPC mounts under /dev.
 writable_by_plug() {
   local plugin=$1
   sandbox /usr/bin/find / \( -path /proc -o -path /sys -o -path /dev -o -path "$PLUG_HOME" -o -path "$plugin" \) -prune \
     -o ! -type l -writable -print 2> /dev/null || true
+  sandbox /usr/bin/find /dev/shm /dev/mqueue -writable -print 2> /dev/null || true
 }
 
-# Revokes every write `plug` holds outside its own dirs, then fails closed
-# if any remain.
+# Credential-looking files outside package-managed trees: the toolchains and
+# their sources name files `*key*` and `*token*` that hold no secret.
+credential_files() {
+  local plugin=$1
+  /usr/bin/find / \( -path /proc -o -path /sys -o -path /dev -o -path /usr/share -o -path /usr/include \
+      -o -path /usr/lib -o -path /usr/bin -o -path /usr/sbin -o -path /usr/local/rustup -o -path /usr/local/lib/node_modules \
+      -o -path /usr/local/cargo/registry -o -path /var/lib/dpkg -o -path '/opt/zig-*' -o -path "$PLUG_HOME" -o -path "$plugin" \) -prune \
+    -o ! -type d \( -iname '*token*' -o -iname '*secret*' -o -iname '*key*' -o -iname '*credential*' -o -iname '*npmrc' -o -iname '.netrc' \) \
+    -print 2> /dev/null || true
+}
+
+# Paths whose content would hand plug a credential, plus every other user's
+# process environment (the runner's node steps hold ACTIONS_RUNTIME_TOKEN).
+credential_paths() {
+  local plugin=$1 pid
+  printf '%s\n' /root /etc/npmrc /usr/etc/npmrc /usr/local/etc/npmrc /etc/sccache /var/run/act \
+    /usr/local/cargo/credentials /usr/local/cargo/credentials.toml /usr/local/cargo/config /usr/local/cargo/config.toml
+  /usr/bin/find /var/run/act -maxdepth 2 2> /dev/null || true
+  credential_files "$plugin"
+  for pid in /proc/[0-9]*; do
+    [ "$(stat -c %u "$pid" 2> /dev/null)" = "$PLUG_UID" ] || printf '%s\n' "$pid/environ"
+  done
+}
+
+readable_by_plug() {
+  local p
+  while IFS= read -r p; do
+    [ -e "$p" ] || continue
+    if sandbox /usr/bin/test -r "$p" < /dev/null 2> /dev/null; then echo "$p"; fi
+  done
+}
+
+# Revokes every write and credential read `plug` holds outside its own dirs,
+# then fails closed if any remain. /dev/shm and /dev/mqueue stop taking new
+# entries from plug and must hold none of its.
 harden() {
-  local plugin=$1 left p
+  local plugin=$1 p
+  chmod 0755 /dev/shm /dev/mqueue 2> /dev/null || true
   writable_by_plug "$plugin" | while IFS= read -r p; do chmod go-w -- "$p" 2> /dev/null || true; done
+  credential_paths "$plugin" | readable_by_plug | while IFS= read -r p; do
+    case "$p" in /proc/*) ;; *) chmod o-rwx -- "$p" 2> /dev/null || true ;; esac
+  done
   chmod 0700 "$HOME"
+  audit "$plugin"
+}
+
+audit() {
+  local plugin=$1 left
   left=$(writable_by_plug "$plugin")
   if [ -n "$left" ]; then
-    echo "::error title=sandbox::plug can still write:"
+    echo "::error title=sandbox::plug can write:"
+    printf '%s\n' "$left" | head -n 50
+    return 1
+  fi
+  left=$(/usr/bin/find /dev/shm /dev/mqueue -mindepth 1 -user "$PLUG" -print 2> /dev/null || true)
+  if [ -n "$left" ]; then
+    echo "::error title=sandbox::plug left IPC objects:"
+    printf '%s\n' "$left" | head -n 50
+    return 1
+  fi
+  left=$(credential_paths "$plugin" | readable_by_plug)
+  if [ -n "$left" ]; then
+    echo "::error title=sandbox::plug can read credential paths:"
     printf '%s\n' "$left" | head -n 50
     return 1
   fi
@@ -56,6 +113,14 @@ harden() {
     echo "::error title=sandbox::plug can read $HOME"
     return 1
   fi
+}
+
+# A repo file root may read: a regular file, not a link or device, under the cap.
+safe_read() {
+  local p=$1 cap=${2:-65536}
+  [ -f "$p" ] && [ ! -L "$p" ] || return 1
+  [ "$(stat -c %s -- "$p")" -le "$cap" ] || { echo "::error::$p is over $cap bytes" >&2; return 1; }
+  head -c "$cap" -- "$p"
 }
 
 # Zombies are already dead; with no reaping init in the container they stay.
