@@ -1,19 +1,23 @@
 name: CI job — plugin compat
 description: >
-  One plugin against one orca release: check out the plugin at `ref`, fetch
-  and checksum the release's daemon, pin orca-plugin-toolkit and every other
-  `orca-*` crate to `orca-version` (plugin-toolkit-latest `version`), `cargo
-  build --release`, `cargo test`, then sideload the binary into that daemon
-  and require it loaded (compat.sh). A pass marker for
-  (plugin sha, orca version, pin, orca sha256, actions sha, toolchain) is
-  checked here and written only by the plugin-compat summary, so plugin code
-  never holds the token or the marker credentials. Run from the workflow's
-  actions-ref checkout at `.ci`. Writes `<status-dir>/<entry-slug>.json` and
-  fails the job on any failed phase.
+  One plugin against one orca release: check out the plugin at `ref` (or copy
+  a test fixture), fetch and checksum the release's daemon into a root-owned
+  read-only directory, then (compat.sh) pin every `orca-*` crate to
+  `orca-version`, `cargo build --release`, `cargo test`, and sideload the
+  binary into a throwaway daemon. Every piece of plugin code (pin, npm, build,
+  test, the daemon and the plugins it spawns) runs as the unprivileged user
+  `plug` with a scrubbed environment and no secrets; the harness refuses to
+  start while `plug` can write anywhere outside its home, the plugin checkout
+  and the sticky temp dirs, and kills every `plug` process before the status
+  is written. A pass marker for (plugin sha, orca version, pin, orca sha256,
+  actions sha, toolchain) is checked here and written only by the
+  plugin-compat summary. Runs as root in the ci-rust container, from the
+  workflow's `actions-sha` checkout at `.ci`. Writes
+  `<status-dir>/<entry-slug>.json` and fails the job on any failed phase.
 
 inputs:
   entry:
-    description: 'Roster entry, `repo` or `repo@ref`; names the status file.'
+    description: 'Roster entry, `repo`, `repo@ref` or `test:<fixture>`; names the status file.'
     required: true
   repo:
     description: 'Plugin repo name under argyle-labs.'
@@ -22,6 +26,13 @@ inputs:
     description: 'Plugin ref to check out.'
     required: false
     default: main
+  fixture:
+    description: 'Test fixture under job-plugin-compat/test/ to use instead of a repo checkout.'
+    required: false
+    default: ""
+  actions-sha:
+    description: 'Commit of the `.ci` checkout, resolved once by the workflow.'
+    required: true
   orca-version:
     description: 'orca release version, without the leading `v` (e.g. `0.2.8`).'
     required: true
@@ -53,13 +64,7 @@ inputs:
   pass-bucket:
     required: false
     default: ci-pass-plugin-compat
-  sccache-endpoint:
-    required: false
-    default: ""
-  sccache-access-key:
-    required: false
-    default: ""
-  sccache-secret-key:
+  pass-endpoint:
     required: false
     default: ""
 
@@ -75,6 +80,7 @@ runs:
   using: composite
   steps:
     - name: Checkout ${{ inputs.repo }}@${{ inputs.ref }}
+      if: ${{ inputs.fixture == '' }}
       uses: actions/checkout@v4
       with:
         repository: argyle-labs/${{ inputs.repo }}
@@ -83,53 +89,76 @@ runs:
         token: ${{ inputs.orca-fetch-token }}
         persist-credentials: false
 
+    - name: Fixture ${{ inputs.fixture }}
+      if: ${{ inputs.fixture != '' }}
+      shell: bash --noprofile --norc -eo pipefail {0}
+      env:
+        BASH_ENV: ""
+        FIXTURE: ${{ inputs.fixture }}
+      run: |
+        [[ "$FIXTURE" =~ ^[a-z0-9-]+$ ]] || { echo "::error::bad fixture name '$FIXTURE'"; exit 1; }
+        src="$GITHUB_ACTION_PATH/test/$FIXTURE"
+        [ -d "$src" ] || { echo "::error::no fixture $FIXTURE"; exit 1; }
+        rm -rf plugin
+        cp -R "$src" plugin
+        git -C plugin init -q
+        git -C plugin add -A
+        git -C plugin -c user.name=ci -c user.email=ci@localhost commit -qm "fixture $FIXTURE"
+
     - name: Fetch orca ${{ inputs.orca-version }}
       id: orca
-      shell: bash
+      shell: bash --noprofile --norc -eo pipefail {0}
       env:
+        BASH_ENV: ""
         VERSION: ${{ inputs.orca-version }}
         EXPECTED: ${{ inputs.orca-sha256 }}
         TOKEN: ${{ inputs.orca-fetch-token }}
         API: ${{ github.api_url }}
       run: |
-        set -euo pipefail
+        [ "$(id -u)" = 0 ] || { echo "::error::plugin compat runs as root, to drop plugin code to its own user"; exit 1; }
         asset=orca-x86_64-unknown-linux-musl
-        dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/orca.XXXXXX")
-        url=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" \
+        dl=$(mktemp -d)
+        url=$(/usr/bin/curl -fsSL --retry 3 -H "Authorization: token $TOKEN" \
           "$API/repos/argyle-labs/orca/releases/tags/v$VERSION" \
-          | jq -r --arg n "$asset" '.assets[] | select(.name == $n) | .browser_download_url')
+          | /usr/bin/jq -r --arg n "$asset" '.assets[] | select(.name == $n) | .browser_download_url')
         [ -n "$url" ] || { echo "::error::orca v$VERSION has no $asset asset"; exit 1; }
-        curl -fsSL --retry 3 -H "Authorization: token $TOKEN" -o "$dir/orca" "$url"
+        /usr/bin/curl -fsSL --retry 3 -H "Authorization: token $TOKEN" -o "$dl/orca" "$url"
         if [ -n "$EXPECTED" ]; then
           want=$EXPECTED source=release-build
         else
-          want=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" "$url.sha256" | cut -d' ' -f1)
+          want=$(/usr/bin/curl -fsSL --retry 3 -H "Authorization: token $TOKEN" "$url.sha256" | cut -d' ' -f1)
           source=release-asset
           echo "::warning title=orca checksum::no orca-sha256 input; $asset checked only against its release .sha256"
         fi
-        got=$(sha256sum "$dir/orca" | cut -d' ' -f1)
         [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::expected orca sha256 is not a sha256: '$want'"; exit 1; }
+        dir=/opt/plugin-compat
+        rm -rf "$dir"
+        install -d -m 0755 -o root -g root "$dir"
+        install -m 0555 -o root -g root "$dl/orca" "$dir/orca"
+        rm -rf "$dl"
+        got=$(sha256sum "$dir/orca" | cut -d' ' -f1)
         [ "$got" = "$want" ] || { echo "::error::$asset checksum mismatch ($source): want $want, got $got"; exit 1; }
-        chmod +x "$dir/orca"
         printf 'bin=%s\nsha256=%s\nsource=%s\n' "$dir/orca" "$got" "$source" >> "$GITHUB_OUTPUT"
 
     - name: Pass key
       id: key
-      shell: bash
+      shell: bash --noprofile --norc -eo pipefail {0}
       working-directory: plugin
       env:
+        BASH_ENV: ""
         VERSION: ${{ inputs.orca-version }}
         PIN: ${{ inputs.pin }}
+        ACTIONS: ${{ inputs.actions-sha }}
         ORCA_SHA256: ${{ steps.orca.outputs.sha256 }}
       run: |
-        set -euo pipefail
+        here=$(git -C "$GITHUB_ACTION_PATH" rev-parse HEAD)
+        [ "$here" = "$ACTIONS" ] || { echo "::error::actions checkout is $here, the workflow resolved $ACTIONS"; exit 1; }
         sha=$(git rev-parse HEAD)
-        actions=$(git -C "$GITHUB_ACTION_PATH" rev-parse HEAD)
         toolchain=$(cat rust-toolchain.toml 2>/dev/null || cat rust-toolchain 2>/dev/null || rustc --version)
         toolchain=$(printf '%s' "$toolchain" | sha256sum | cut -d' ' -f1)
-        hash=$(printf '%s|%s|%s|%s|%s|%s' "$sha" "$VERSION" "$PIN" "$ORCA_SHA256" "$actions" "$toolchain" \
+        hash=$(printf '%s|%s|%s|%s|%s|%s' "$sha" "$VERSION" "$PIN" "$ORCA_SHA256" "$ACTIONS" "$toolchain" \
           | sha256sum | cut -d' ' -f1)
-        printf 'sha=%s\nactions=%s\ntoolchain=%s\nhash=%s\n' "$sha" "$actions" "$toolchain" "$hash" >> "$GITHUB_OUTPUT"
+        printf 'sha=%s\ntoolchain=%s\nhash=%s\n' "$sha" "$toolchain" "$hash" >> "$GITHUB_OUTPUT"
 
     - name: Pass cache
       id: pass
@@ -139,45 +168,35 @@ runs:
         job: plugin-compat-v2-${{ inputs.repo }}
         hash: ${{ steps.key.outputs.hash }}
         bucket: ${{ inputs.pass-bucket }}
-        endpoint: ${{ inputs.sccache-endpoint }}
+        endpoint: ${{ inputs.pass-endpoint }}
         access-key: ${{ inputs.pass-access-key }}
         secret-key: ${{ inputs.pass-secret-key }}
 
-    - name: Set up Rust (toolchain, sccache)
-      if: ${{ steps.pass.outputs.hit != 'true' }}
-      uses: ./.ci/.github/actions/rust-setup
-      with:
-        working-directory: plugin
-        wrap-cc: 'true'
-        sccache-endpoint: ${{ inputs.sccache-endpoint }}
-        sccache-access-key: ${{ inputs.sccache-access-key }}
-        sccache-secret-key: ${{ inputs.sccache-secret-key }}
-
-    - name: Pin orca crates to ${{ inputs.orca-version }}
-      id: pin
-      if: ${{ steps.pass.outputs.hit != 'true' && inputs.pin == 'true' }}
-      shell: bash
-      working-directory: plugin
-      env:
-        VERSION: ${{ inputs.orca-version }}
-      run: /bin/bash "$GITHUB_ACTION_PATH/../plugin-toolkit-latest/update.sh"
-
-    - name: Build, test, handshake
+    - name: Build, test, handshake (sandboxed)
       id: run
       if: ${{ steps.pass.outputs.hit != 'true' }}
-      shell: bash
-      working-directory: plugin
+      shell: bash --noprofile --norc -eo pipefail {0}
       env:
+        BASH_ENV: ""
         ORCA_VERSION: ${{ inputs.orca-version }}
         ORCA_BIN: ${{ steps.orca.outputs.bin }}
         ORCA_SHA256: ${{ steps.orca.outputs.sha256 }}
-      run: /bin/bash "$GITHUB_ACTION_PATH/compat.sh"
+        PIN: ${{ inputs.pin }}
+      run: /bin/bash --noprofile --norc "$GITHUB_ACTION_PATH/compat.sh" "$PWD/plugin"
+
+    - name: Reap plugin processes
+      if: ${{ always() }}
+      shell: bash --noprofile --norc -eo pipefail {0}
+      env:
+        BASH_ENV: ""
+      run: /bin/bash --noprofile --norc "$GITHUB_ACTION_PATH/sandbox.sh" reap
 
     - name: Status
       id: result
       if: ${{ always() }}
-      shell: bash
+      shell: bash --noprofile --norc -eo pipefail {0}
       env:
+        BASH_ENV: ""
         ENTRY: ${{ inputs.entry }}
         REPO: ${{ inputs.repo }}
         REF: ${{ inputs.ref }}
@@ -191,12 +210,12 @@ runs:
         HANDSHAKE: ${{ steps.run.outputs.handshake }}
         DIR: ${{ inputs.status-dir }}
       run: |
-        set -euo pipefail
         if [ "$HIT" = true ]; then BUILD=cached TEST=cached HANDSHAKE=cached; fi
         BUILD=${BUILD:-fail} TEST=${TEST:-skip} HANDSHAKE=${HANDSHAKE:-skip}
         printf 'build=%s\ntest=%s\nhandshake=%s\n' "$BUILD" "$TEST" "$HANDSHAKE" >> "$GITHUB_OUTPUT"
-        mkdir -p "$DIR"
-        jq -n --arg entry "$ENTRY" --arg repo "$REPO" --arg ref "$REF" --arg sha "$SHA" \
+        rm -rf "$DIR"
+        install -d -m 0755 "$DIR"
+        /usr/bin/jq -n --arg entry "$ENTRY" --arg repo "$REPO" --arg ref "$REF" --arg sha "$SHA" \
           --arg toolchain "$TOOLCHAIN" --arg hash "$HASH" --arg orca_sha256 "$ORCA_SHA256" \
           --arg build "$BUILD" --arg test "$TEST" --arg handshake "$HANDSHAKE" \
           '{entry: $entry, repo: $repo, ref: $ref, sha: $sha, toolchain: $toolchain, hash: $hash,

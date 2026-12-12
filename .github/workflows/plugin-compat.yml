@@ -15,16 +15,15 @@ name: Plugin compat
 #       ORCA_FETCH_TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
 #       CI_REGISTRY_USER: ${{ secrets.CI_REGISTRY_USER }}
 #       CI_REGISTRY_TOKEN: ${{ secrets.CI_REGISTRY_TOKEN }}
-#       SCCACHE_S3_ACCESS_KEY: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
-#       SCCACHE_S3_SECRET_KEY: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
 #       CI_PASS_S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
 #       CI_PASS_S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
 #
 # The roster is the union of every non-archived argyle-labs repo with the
 # `plugin` topic (the marker orca's plugin catalog discovers by) and
-# job-plugin-compat/plugins.txt. Pass markers live in their own bucket whose key
-# (CI_PASS_S3_*) only the pre-build lookup and this summary hold; the sccache
-# key the build sees cannot write them.
+# job-plugin-compat/plugins.txt; `test:<fixture>` entries run a fixture from
+# job-plugin-compat/test/ instead. Plugin code runs sandboxed without any
+# secret or compiler cache credentials. Pass markers live in their own bucket
+# whose key (CI_PASS_S3_*) only the pre-build lookup and this summary hold.
 
 on:
   workflow_call:
@@ -66,10 +65,6 @@ on:
         required: true
       CI_REGISTRY_TOKEN:
         required: true
-      SCCACHE_S3_ACCESS_KEY:
-        required: false
-      SCCACHE_S3_SECRET_KEY:
-        required: false
       CI_PASS_S3_ACCESS_KEY:
         required: false
       CI_PASS_S3_SECRET_KEY:
@@ -113,6 +108,11 @@ env:
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   CARGO_NET_RETRY: "10"
   SCCACHE_REGION: ${{ vars.SCCACHE_REGION || 'garage' }}
+  BASH_ENV: ""
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
 
 jobs:
   discover:
@@ -120,6 +120,7 @@ jobs:
     outputs:
       plugins: ${{ steps.list.outputs.plugins }}
       version: ${{ steps.list.outputs.version }}
+      actions-sha: ${{ steps.list.outputs.actions-sha }}
     steps:
       - name: Fetch shared CI actions
         uses: actions/checkout@v4
@@ -131,15 +132,15 @@ jobs:
           persist-credentials: false
 
       - id: list
-        shell: bash
         env:
+          BASH_ENV: ""
           TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
           API: ${{ github.api_url }}
           PLUGINS: ${{ inputs.plugins }}
           VERSION: ${{ inputs.orca-version }}
         run: |
-          set -euo pipefail
           echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+          echo "actions-sha=$(git -C .ci rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           entries=$PLUGINS
           if [ -z "${entries//[[:space:]]/}" ]; then
             entries=$(grep -v '^#' .ci/.github/actions/job-plugin-compat/plugins.txt)
@@ -167,9 +168,6 @@ jobs:
       credentials:
         username: ${{ secrets.CI_REGISTRY_USER }}
         password: ${{ secrets.CI_REGISTRY_TOKEN }}
-    defaults:
-      run:
-        shell: bash
     strategy:
       fail-fast: false
       max-parallel: ${{ inputs.max-parallel }}
@@ -180,7 +178,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: argyle-labs/.github
-          ref: ${{ inputs.actions-ref }}
+          ref: ${{ needs.discover.outputs.actions-sha }}
           path: .ci
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
           persist-credentials: false
@@ -188,14 +186,16 @@ jobs:
       - name: Plugin
         id: p
         env:
+          BASH_ENV: ""
           ENTRY: ${{ matrix.plugin }}
         run: |
-          set -euo pipefail
           repo=${ENTRY%%@*}
           ref=main
           [ "$repo" = "$ENTRY" ] || ref=${ENTRY#*@}
+          fixture=""
+          case "$repo" in test:*) fixture=${repo#test:} ;; esac
           slug=$(printf '%s' "$ENTRY" | tr -c 'A-Za-z0-9._-' '_')
-          printf 'repo=%s\nref=%s\nslug=%s\n' "$repo" "$ref" "$slug" >> "$GITHUB_OUTPUT"
+          printf 'repo=%s\nref=%s\nfixture=%s\nslug=%s\n' "$repo" "$ref" "$fixture" "$slug" >> "$GITHUB_OUTPUT"
 
       - name: Compat ${{ matrix.plugin }}
         uses: ./.ci/.github/actions/job-plugin-compat
@@ -203,15 +203,15 @@ jobs:
           entry: ${{ matrix.plugin }}
           repo: ${{ steps.p.outputs.repo }}
           ref: ${{ steps.p.outputs.ref }}
+          fixture: ${{ steps.p.outputs.fixture }}
+          actions-sha: ${{ needs.discover.outputs.actions-sha }}
           orca-version: ${{ needs.discover.outputs.version }}
           orca-sha256: ${{ inputs.orca-sha256 }}
           pin: ${{ inputs.pin }}
           orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
           pass-access-key: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
           pass-secret-key: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
-          sccache-endpoint: ${{ vars.SCCACHE_ENDPOINT }}
-          sccache-access-key: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
-          sccache-secret-key: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
+          pass-endpoint: ${{ vars.SCCACHE_ENDPOINT }}
 
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
@@ -229,7 +229,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: argyle-labs/.github
-          ref: ${{ inputs.actions-ref }}
+          ref: ${{ needs.discover.outputs.actions-sha }}
           path: .ci
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
           persist-credentials: false
@@ -237,8 +237,9 @@ jobs:
         with:
           path: status
       - name: Compat table
-        shell: bash
         env:
+          BASH_ENV: ""
+          ACTIONS_SHA: ${{ needs.discover.outputs.actions-sha }}
           VERSION: ${{ needs.discover.outputs.version }}
           EXPECTED: ${{ needs.discover.outputs.plugins }}
           DISCOVER: ${{ needs.discover.result }}
@@ -249,4 +250,4 @@ jobs:
           S3_REGION: ${{ vars.SCCACHE_REGION || 'garage' }}
           S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
           S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
-        run: /bin/bash .ci/.github/actions/job-plugin-compat/summary.sh
+        run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/summary.sh
