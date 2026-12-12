@@ -29,25 +29,18 @@ sandbox() {
       ${extra[@]+"${extra[@]}"} "$@"
 }
 
-# Everything `plug` may write. The temp dirs are sticky, so it cannot touch
-# files the harness creates there.
+# Everything `plug` may write outside its home and the plugin checkout,
+# including /tmp (the runner's RUNNER_TEMP).
 writable_by_plug() {
   local plugin=$1
-  sandbox /usr/bin/find / \( -path /proc -o -path /sys -o -path /dev -o -path "$PLUG_HOME" -o -path "$plugin" \
-    -o -path /tmp -o -path /var/tmp -o -path /dev/shm -o -path /run/lock -o -path /var/lock \) -prune \
+  sandbox /usr/bin/find / \( -path /proc -o -path /sys -o -path /dev -o -path "$PLUG_HOME" -o -path "$plugin" \) -prune \
     -o -writable -print 2> /dev/null || true
 }
 
 # Revokes every write `plug` holds outside its own dirs, then fails closed
-# if any remain or a sticky temp dir is the runner's temp.
+# if any remain.
 harden() {
   local plugin=$1 left p
-  for p in "${RUNNER_TEMP:-}" "${GITHUB_ENV:-}" "${GITHUB_OUTPUT:-}" "${GITHUB_PATH:-}" "${GITHUB_STATE:-}" "${GITHUB_STEP_SUMMARY:-}"; do
-    [ -n "$p" ] || continue
-    case "$(realpath -m "$p")" in
-      /tmp|/var/tmp|/dev/shm) echo "::error::$p is a world-writable temp dir"; return 1 ;;
-    esac
-  done
   writable_by_plug "$plugin" | while IFS= read -r p; do chmod go-w -- "$p" 2> /dev/null || true; done
   chmod 0700 "$HOME"
   left=$(writable_by_plug "$plugin")
