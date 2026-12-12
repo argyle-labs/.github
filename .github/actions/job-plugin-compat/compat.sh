@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # Build, test and handshake one checked-out plugin against an orca release.
 # Writes build/test/handshake = pass|fail|skip to GITHUB_OUTPUT; exits 1 on any fail.
-set -uo pipefail
+set -euo pipefail
 
-: "${ORCA_VERSION:?}" "${ORCA_TOKEN:?}"
-api=${GITHUB_API_URL:?}
-target=x86_64-unknown-linux-musl
+: "${ORCA_VERSION:?}" "${ORCA_BIN:?}" "${ORCA_SHA256:?}"
 build=skip test=skip handshake=skip
 
 phase() {
-  local name=$1; shift
+  local name=$1 rc=0; shift
   echo "::group::$name"
-  "$@"; local rc=$?
+  "$@" || rc=$?
   echo "::endgroup::"
   return "$rc"
 }
@@ -23,57 +21,71 @@ build_plugin() {
   cargo build --release
 }
 
-fetch_orca() {
-  local dir=$1 url
-  url=$(curl -fsSL --retry 3 -H "Authorization: token $ORCA_TOKEN" \
-    "$api/repos/argyle-labs/orca/releases/tags/v$ORCA_VERSION" \
-    | jq -r --arg n "orca-$target" '.assets[] | select(.name == $n) | .browser_download_url') || return 1
-  [ -n "$url" ] || { echo "::error::orca v$ORCA_VERSION has no orca-$target asset"; return 1; }
-  curl -fsSL --retry 3 -H "Authorization: token $ORCA_TOKEN" -o "$dir/orca" "$url" || return 1
-  curl -fsSL --retry 3 -H "Authorization: token $ORCA_TOKEN" -o "$dir/orca.sha256" "$url.sha256" || return 1
-  [ "$(sha256sum "$dir/orca" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$dir/orca.sha256")" ] \
-    || { echo "::error::orca-$target checksum mismatch"; return 1; }
-  chmod +x "$dir/orca"
+# The probe (`--file` without `--name`) only reports the declared name; the
+# pass is the real sideload under that name, then the daemon listing it loaded.
+install_and_verify() {
+  local bin=$1 want=$2 out declared detail status tools listed
+  out=$("$ORCA_BIN" plugin create --action install --file "$PWD/target/release/$bin" --execute 2>&1) || true
+  declared=$(sed -n "s/.*declares name '\([^']*\)'.*/\1/p" <<< "$out" | head -n1)
+  if [ -z "$declared" ]; then
+    echo "$out"
+    echo "::error title=handshake::$bin: orca v$ORCA_VERSION could not read its declared name"
+    return 1
+  fi
+  if [ "$declared" != "$want" ]; then
+    echo "::error title=handshake::$bin declares '$declared' but its package is '$want'"
+    return 1
+  fi
+  if ! "$ORCA_BIN" plugin create --action install --file "$PWD/target/release/$bin" --name "$declared" --execute; then
+    echo "::error title=handshake::$bin: orca v$ORCA_VERSION refused to install it as '$declared'"
+    return 1
+  fi
+  detail=$("$ORCA_BIN" plugin detail "$declared" 2>/dev/null) \
+    || { echo "::error title=handshake::$declared: plugin detail failed after install"; return 1; }
+  status=$(jq -r '.status // empty' <<< "$detail")
+  tools=$(jq -r '.tools | length' <<< "$detail")
+  listed=$("$ORCA_BIN" plugin list 2>/dev/null \
+    | jq -r --arg n "$declared" '.plugins[] | select(.name == $n and .sideloaded == true) | "\(.status) \(.toolCount)"') \
+    || { echo "::error title=handshake::$declared: plugin list failed after install"; return 1; }
+  if [ "$status" != loaded ] || [ "$tools" -lt 1 ] || [ "$listed" != "loaded $tools" ]; then
+    echo "::error title=handshake::$declared not loaded by orca v$ORCA_VERSION (detail: status=$status tools=$tools; list: ${listed:-absent})"
+    return 1
+  fi
+  echo "$declared: installed and loaded by orca v$ORCA_VERSION with $tools tools"
 }
 
-# The daemon is the only decoder of a plugin's Hello; `plugin create --action
-# install --file` with no `--name` probes the binary capability-less and refuses
-# with its declared name, so a refusal naming it is a handshake pass.
 handshake_check() {
-  local dir bins bin out pid port rc=0
+  local dir metadata bins entry pid port rc=0 ready=false
+  [ "$(sha256sum "$ORCA_BIN" | cut -d' ' -f1)" = "$ORCA_SHA256" ] \
+    || { echo "::error::orca binary changed since its checksum was verified"; return 1; }
+  metadata=$(cargo metadata --no-deps --format-version 1) \
+    || { echo "::error::cargo metadata failed"; return 1; }
+  mapfile -t bins < <(jq -r '.packages[] | select(.metadata.orca != null) | .name as $p | .targets[] | select(.kind | index("bin")) | "\(.name) \($p)"' <<< "$metadata")
+  [ "${#bins[@]}" -gt 0 ] || { echo "::error::no bin target in a package with [package.metadata.orca]"; return 1; }
   dir=$(mktemp -d)
-  fetch_orca "$dir" || return 1
-  bins=$(cargo metadata --no-deps --format-version 1 \
-    | jq -r '.packages[] | select(.metadata.orca != null) | .targets[] | select(.kind | index("bin")) | .name')
-  [ -n "$bins" ] || { echo "::error::no bin target in a package with [package.metadata.orca]"; return 1; }
   port=$((20000 + RANDOM % 20000))
   export ORCA_HOME="$dir/home" ORCA_HTTP_PORT=$port ORCA_HTTPS_PORT=$((port + 1)) ORCA_MESH_PORT=$((port + 2))
   mkdir -p "$ORCA_HOME"
-  "$dir/orca" daemon > "$dir/daemon.log" 2>&1 &
+  "$ORCA_BIN" daemon > "$dir/daemon.log" 2>&1 &
   pid=$!
+  # shellcheck disable=SC2064
+  trap "kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf '$dir'" EXIT
   for _ in $(seq 1 60); do
-    [ -s "$ORCA_HOME/secrets/loopback.token" ] && curl -s -o /dev/null "http://127.0.0.1:$ORCA_HTTP_PORT/" && break
+    if [ -s "$ORCA_HOME/secrets/loopback.token" ] && curl -fs -o /dev/null "http://127.0.0.1:$ORCA_HTTP_PORT/"; then
+      ready=true
+      break
+    fi
     kill -0 "$pid" 2>/dev/null || break
     sleep 1
   done
-  if ! kill -0 "$pid" 2>/dev/null || [ ! -s "$ORCA_HOME/secrets/loopback.token" ]; then
+  if [ "$ready" != true ]; then
     echo "::error::orca v$ORCA_VERSION daemon did not come up"
     tail -n 40 "$dir/daemon.log"
-    kill "$pid" 2>/dev/null
     return 1
   fi
-  for bin in $bins; do
-    out=$("$dir/orca" plugin create --action install --file "$PWD/target/release/$bin" --execute 2>&1)
-    echo "$out"
-    if grep -q "declares name '" <<< "$out"; then
-      echo "$bin: handshake accepted by orca v$ORCA_VERSION"
-    else
-      echo "::error title=handshake::$bin refused by orca v$ORCA_VERSION: $(grep -m1 -i error <<< "$out")"
-      rc=1
-    fi
+  for entry in "${bins[@]}"; do
+    install_and_verify "${entry% *}" "${entry#* }" || rc=1
   done
-  kill "$pid" 2>/dev/null
-  wait "$pid" 2>/dev/null
   return "$rc"
 }
 

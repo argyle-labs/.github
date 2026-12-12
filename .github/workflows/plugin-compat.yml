@@ -1,20 +1,30 @@
 name: Plugin compat
 
-# Builds, tests and handshakes every plugin against one orca release
+# Builds, tests and sideloads every plugin against one orca release
 # (job-plugin-compat per plugin) and fails if any plugin breaks. orca's release
 # runs it against each RC once its crates are published, before the stable
-# draft:
+# draft, passing the sha256 of the musl binary its own build produced:
 #
 #   plugin-compat:
-#     needs: crates
+#     needs: [crates, build-x86_64-linux-musl]
 #     uses: argyle-labs/.github/.github/workflows/plugin-compat.yml@main
 #     with:
 #       orca-version: ${{ github.event.release.tag_name || inputs.version }}
-#     secrets: inherit
+#       orca-sha256: ${{ needs.build-x86_64-linux-musl.outputs.orca-sha256 }}
+#     secrets:
+#       ORCA_FETCH_TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
+#       CI_REGISTRY_USER: ${{ secrets.CI_REGISTRY_USER }}
+#       CI_REGISTRY_TOKEN: ${{ secrets.CI_REGISTRY_TOKEN }}
+#       SCCACHE_S3_ACCESS_KEY: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
+#       SCCACHE_S3_SECRET_KEY: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
+#       CI_PASS_S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
+#       CI_PASS_S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
 #
-# The roster is every non-archived argyle-labs repo with the `plugin` topic, the
-# marker orca's plugin catalog discovers by; if that listing fails or is empty,
-# job-plugin-compat/plugins.txt is used.
+# The roster is the union of every non-archived argyle-labs repo with the
+# `plugin` topic (the marker orca's plugin catalog discovers by) and
+# job-plugin-compat/plugins.txt. Pass markers live in their own bucket whose key
+# (CI_PASS_S3_*) only the pre-build lookup and this summary hold; the sccache
+# key the build sees cannot write them.
 
 on:
   workflow_call:
@@ -23,8 +33,15 @@ on:
         description: 'orca release version; a leading `v` is dropped.'
         required: true
         type: string
+      orca-sha256:
+        description: >-
+          sha256 of orca-x86_64-unknown-linux-musl from the release build.
+          Empty trusts the release asset's own .sha256.
+        required: false
+        type: string
+        default: ""
       plugins:
-        description: 'Whitespace-separated `repo` or `repo@ref` entries. Empty discovers by topic.'
+        description: 'Whitespace-separated `repo` or `repo@ref` entries. Empty tests the whole roster.'
         required: false
         type: string
         default: ""
@@ -42,14 +59,36 @@ on:
         required: false
         type: number
         default: 6
+    secrets:
+      ORCA_FETCH_TOKEN:
+        required: true
+      CI_REGISTRY_USER:
+        required: true
+      CI_REGISTRY_TOKEN:
+        required: true
+      SCCACHE_S3_ACCESS_KEY:
+        required: false
+      SCCACHE_S3_SECRET_KEY:
+        required: false
+      CI_PASS_S3_ACCESS_KEY:
+        required: false
+      CI_PASS_S3_SECRET_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       orca-version:
         description: 'orca release version; a leading `v` is dropped.'
         required: true
         type: string
+      orca-sha256:
+        description: >-
+          sha256 of orca-x86_64-unknown-linux-musl from the release build.
+          Empty trusts the release asset's own .sha256.
+        required: false
+        type: string
+        default: ""
       plugins:
-        description: 'Whitespace-separated `repo` or `repo@ref` entries. Empty discovers by topic.'
+        description: 'Whitespace-separated `repo` or `repo@ref` entries. Empty tests the whole roster.'
         required: false
         type: string
         default: ""
@@ -89,6 +128,7 @@ jobs:
           ref: ${{ inputs.actions-ref }}
           path: .ci
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
+          persist-credentials: false
 
       - id: list
         shell: bash
@@ -98,30 +138,29 @@ jobs:
           PLUGINS: ${{ inputs.plugins }}
           VERSION: ${{ inputs.orca-version }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
           echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
           entries=$PLUGINS
-          if [ -z "$entries" ]; then
+          if [ -z "${entries//[[:space:]]/}" ]; then
+            entries=$(grep -v '^#' .ci/.github/actions/job-plugin-compat/plugins.txt)
             page=1
             while :; do
               repos=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" \
                 "$API/orgs/argyle-labs/repos?limit=50&page=$page") \
-                || { entries=""; echo "::warning::topic discovery failed; using plugins.txt"; break; }
-              entries="$entries $(jq -r '.[] | select(.archived | not) | select(.topics | index("plugin")) | .name' <<< "$repos")"
-              [ "$(jq length <<< "$repos")" -ge 50 ] || break
+                || { echo "::error::topic discovery failed on page $page"; exit 1; }
+              tagged=$(jq -r '.[] | select(.archived | not) | select(.topics | index("plugin")) | .name' <<< "$repos")
+              entries="$entries $tagged"
+              [ "$(jq -e length <<< "$repos")" -ge 50 ] || break
               page=$((page + 1))
             done
-            if [ -z "${entries// /}" ]; then
-              entries=$(grep -v '^#' .ci/.github/actions/job-plugin-compat/plugins.txt)
-            fi
           fi
           json=$(tr -s '[:space:]' '\n' <<< "$entries" | sed '/^$/d' | sort -u | jq -R . | jq -cs .)
+          [ "$(jq length <<< "$json")" -gt 0 ] || { echo "::error::no plugins to test"; exit 1; }
           echo "plugins=$json" >> "$GITHUB_OUTPUT"
           echo "$(jq length <<< "$json") plugins: $json"
 
   compat:
     needs: discover
-    if: ${{ needs.discover.outputs.plugins != '[]' }}
     runs-on: ubuntu-latest
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
@@ -144,25 +183,32 @@ jobs:
           ref: ${{ inputs.actions-ref }}
           path: .ci
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
+          persist-credentials: false
 
       - name: Plugin
         id: p
         env:
           ENTRY: ${{ matrix.plugin }}
         run: |
+          set -euo pipefail
           repo=${ENTRY%%@*}
           ref=main
           [ "$repo" = "$ENTRY" ] || ref=${ENTRY#*@}
-          printf 'repo=%s\nref=%s\n' "$repo" "$ref" >> "$GITHUB_OUTPUT"
+          slug=$(printf '%s' "$ENTRY" | tr -c 'A-Za-z0-9._-' '_')
+          printf 'repo=%s\nref=%s\nslug=%s\n' "$repo" "$ref" "$slug" >> "$GITHUB_OUTPUT"
 
       - name: Compat ${{ matrix.plugin }}
         uses: ./.ci/.github/actions/job-plugin-compat
         with:
+          entry: ${{ matrix.plugin }}
           repo: ${{ steps.p.outputs.repo }}
           ref: ${{ steps.p.outputs.ref }}
           orca-version: ${{ needs.discover.outputs.version }}
+          orca-sha256: ${{ inputs.orca-sha256 }}
           pin: ${{ inputs.pin }}
           orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
+          pass-access-key: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
+          pass-secret-key: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
           sccache-endpoint: ${{ vars.SCCACHE_ENDPOINT }}
           sccache-access-key: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
           sccache-secret-key: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
@@ -170,7 +216,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: compat-status-${{ steps.p.outputs.repo }}
+          name: compat-status-${{ steps.p.outputs.slug }}
           path: compat-status/
           retention-days: 3
 
@@ -179,6 +225,14 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Fetch shared CI actions
+        uses: actions/checkout@v4
+        with:
+          repository: argyle-labs/.github
+          ref: ${{ inputs.actions-ref }}
+          path: .ci
+          token: ${{ secrets.ORCA_FETCH_TOKEN }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: status
@@ -187,20 +241,12 @@ jobs:
         env:
           VERSION: ${{ needs.discover.outputs.version }}
           EXPECTED: ${{ needs.discover.outputs.plugins }}
-        run: |
-          set -uo pipefail
-          rows=$(find status -name '*.json' -type f -exec cat {} + | jq -s 'sort_by(.repo)')
-          missing=$(jq -r --argjson rows "$rows" '.[] | split("@")[0] as $r | select([$rows[].repo] | index($r) | not) | $r' <<< "$EXPECTED")
-          {
-            echo "### Plugin compat against orca $VERSION"
-            echo "| plugin | ref | build | test | handshake |"
-            echo "|---|---|---|---|---|"
-            jq -r '.[] | "| \(.repo) | \(.ref) `\(.sha[:8])` | \(.build) | \(.test) | \(.handshake) |"' <<< "$rows"
-            for r in $missing; do echo "| $r | | no result | | |"; done
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          broken=$(jq -r '.[] | select(.build == "fail" or .test == "fail" or .handshake == "fail" or .build == "skip") | .repo' <<< "$rows")
-          broken=$(printf '%s\n%s\n' "$broken" "$missing" | sed '/^$/d' | paste -sd' ' -)
-          if [ -n "$broken" ]; then
-            echo "::error title=plugin compat::orca $VERSION breaks: $broken"
-            exit 1
-          fi
+          DISCOVER: ${{ needs.discover.result }}
+          COMPAT: ${{ needs.compat.result }}
+          ORCA_SHA256: ${{ inputs.orca-sha256 }}
+          PIN: ${{ inputs.pin }}
+          ENDPOINT: ${{ vars.SCCACHE_ENDPOINT }}
+          S3_REGION: ${{ vars.SCCACHE_REGION || 'garage' }}
+          S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
+        run: /bin/bash .ci/.github/actions/job-plugin-compat/summary.sh
