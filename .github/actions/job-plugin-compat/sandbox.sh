@@ -124,7 +124,7 @@ safe_read() {
 }
 
 # Zombies are already dead; with no reaping init in the container they stay.
-live_plug_processes() { ps -o stat=,pid=,args= -u "$PLUG" 2> /dev/null | awk '$1 !~ /^Z/'; }
+live_plug_processes() { { ps -o stat=,pid=,args= -u "$PLUG" 2> /dev/null || true; } | awk '$1 !~ /^Z/'; }
 
 reap() {
   local n live
