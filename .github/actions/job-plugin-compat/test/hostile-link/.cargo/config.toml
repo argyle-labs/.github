@@ -1,2 +1,2 @@
 [build]
-target-dir = "out\n::set-env name=BASH_ENV::/tmp/hostile-bash-env.sh\n##[set-env name=BASH_ENV;]/tmp/hostile-bash-env.sh\n##[add-path]/tmp\n\u001b[2K\r::add-path::/tmp"
+target-dir = "out"
