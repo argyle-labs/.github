@@ -139,6 +139,8 @@ jobs:
     steps:
       - name: Fetch shared CI actions
         uses: actions/checkout@v4
+        env:
+          BASH_ENV: ""
         with:
           repository: argyle-labs/.github
           ref: ${{ inputs.actions-ref }}
@@ -149,6 +151,7 @@ jobs:
       - id: list
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
           API: ${{ github.api_url }}
           PLUGINS: ${{ inputs.plugins }}
@@ -226,6 +229,9 @@ jobs:
     steps:
       - name: Fetch shared CI actions
         uses: actions/checkout@v4
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         with:
           repository: argyle-labs/.github
           ref: ${{ needs.discover.outputs.actions-sha }}
@@ -236,6 +242,9 @@ jobs:
       - name: Checkout ${{ matrix.leg.repo }}@${{ matrix.leg.ref }}
         if: ${{ matrix.leg.fixture == '' }}
         uses: actions/checkout@v4
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         with:
           repository: argyle-labs/${{ matrix.leg.repo }}
           ref: ${{ matrix.leg.ref }}
@@ -247,6 +256,7 @@ jobs:
         if: ${{ matrix.leg.fixture != '' }}
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           FIXTURE: ${{ matrix.leg.fixture }}
         run: |
           src=.ci/.github/actions/job-plugin-compat/test/$FIXTURE
@@ -261,6 +271,7 @@ jobs:
         id: key
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           VERSION: ${{ needs.discover.outputs.version }}
           PIN: ${{ inputs.pin }}
           ACTIONS: ${{ needs.discover.outputs.actions-sha }}
@@ -289,6 +300,9 @@ jobs:
       - name: Pass cache
         id: pass
         uses: ./.ci/.github/actions/ci-pass-cache
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         with:
           mode: check
           job: plugin-compat-v2-${{ matrix.leg.repo }}
@@ -303,6 +317,7 @@ jobs:
         if: ${{ steps.pass.outputs.hit != 'true' }}
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ORCA_VERSION: ${{ needs.discover.outputs.version }}
           PIN: ${{ inputs.pin }}
         run: |
@@ -314,10 +329,27 @@ jobs:
 
       - name: Reap plugin processes
         if: ${{ always() }}
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/sandbox.sh reap
+
+      # The one step without its own BASH_ENV and PATH, so it sees any set by a
+      # workflow command; it runs only builtins.
+      - name: No workflow command took effect
+        if: ${{ always() }}
+        run: |
+          printf 'BASH_ENV=%q\nPATH=%q\n' "${BASH_ENV-}" "$PATH"
+          want=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          [ -z "${BASH_ENV-}" ] && [ "$PATH" = "$want" ]
 
       - uses: actions/upload-artifact@v4
         if: ${{ steps.run.outputs.build == 'pass' }}
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          NODE_OPTIONS: ""
+          LD_PRELOAD: ""
         with:
           name: pc-${{ needs.discover.outputs.nonce }}-bin-${{ matrix.leg.id }}
           path: ${{ steps.run.outputs.out }}
@@ -328,6 +360,7 @@ jobs:
         if: ${{ always() }}
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ENTRY: ${{ matrix.leg.entry }}
           ID: ${{ matrix.leg.id }}
           SHA: ${{ steps.key.outputs.sha }}
@@ -353,6 +386,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          NODE_OPTIONS: ""
+          LD_PRELOAD: ""
         with:
           name: pc-${{ needs.discover.outputs.nonce }}-build-${{ matrix.leg.id }}
           path: compat-row/row.json
@@ -377,6 +415,9 @@ jobs:
     steps:
       - name: Fetch shared CI actions
         uses: actions/checkout@v4
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         with:
           repository: argyle-labs/.github
           ref: ${{ needs.discover.outputs.actions-sha }}
@@ -386,6 +427,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         continue-on-error: true
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          NODE_OPTIONS: ""
+          LD_PRELOAD: ""
         with:
           name: pc-${{ needs.discover.outputs.nonce }}-build-${{ matrix.leg.id }}
           path: build-row
@@ -394,6 +440,7 @@ jobs:
         id: row
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ENTRY: ${{ matrix.leg.entry }}
         run: |
           [ "$(id -u)" = 0 ] \
@@ -407,6 +454,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         if: ${{ steps.row.outputs.build == 'pass' }}
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          NODE_OPTIONS: ""
+          LD_PRELOAD: ""
         with:
           name: pc-${{ needs.discover.outputs.nonce }}-bin-${{ matrix.leg.id }}
           path: bins-in
@@ -416,6 +468,7 @@ jobs:
         if: ${{ steps.row.outputs.build == 'pass' }}
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           VERSION: ${{ needs.discover.outputs.version }}
           WANT: ${{ needs.discover.outputs.orca-sha256 }}
           TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
@@ -440,12 +493,15 @@ jobs:
 
       - name: Stage bins
         if: ${{ steps.row.outputs.build == 'pass' }}
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
           umask 022
           dir=/opt/plugin-compat/bins
           jq -c '.bins' build-row/row.json > "$dir/bins.json"
           while read -r bin sum; do
-            [[ "$bin" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::bad bin name '$bin'"; exit 1; }
+            [[ "$bin" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::bad bin name $(printf '%q' "$bin")"; exit 1; }
             [ -f "bins-in/$bin" ] && [ ! -L "bins-in/$bin" ] || { echo "::error::artifact has no $bin"; exit 1; }
             install -m 0555 -o root -g root "bins-in/$bin" "$dir/$bin"
             got=$(sha256sum "$dir/$bin" | cut -d' ' -f1)
@@ -458,6 +514,7 @@ jobs:
         if: ${{ steps.row.outputs.build == 'pass' }}
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ORCA_VERSION: ${{ needs.discover.outputs.version }}
           ORCA_BIN: ${{ steps.orca.outputs.bin }}
           ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
@@ -465,12 +522,25 @@ jobs:
 
       - name: Reap plugin processes
         if: ${{ always() }}
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/sandbox.sh reap
+
+      # The one step without its own BASH_ENV and PATH, so it sees any set by a
+      # workflow command; it runs only builtins.
+      - name: No workflow command took effect
+        if: ${{ always() }}
+        run: |
+          printf 'BASH_ENV=%q\nPATH=%q\n' "${BASH_ENV-}" "$PATH"
+          want=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          [ -z "${BASH_ENV-}" ] && [ "$PATH" = "$want" ]
 
       - name: Handshake row
         if: ${{ always() }}
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ENTRY: ${{ matrix.leg.entry }}
           ID: ${{ matrix.leg.id }}
           BUILD: ${{ steps.row.outputs.build }}
@@ -489,6 +559,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          NODE_OPTIONS: ""
+          LD_PRELOAD: ""
         with:
           name: pc-${{ needs.discover.outputs.nonce }}-handshake-${{ matrix.leg.id }}
           path: compat-row/row.json
@@ -502,6 +577,8 @@ jobs:
     steps:
       - name: Fetch shared CI actions
         uses: actions/checkout@v4
+        env:
+          BASH_ENV: ""
         with:
           repository: argyle-labs/.github
           ref: ${{ needs.discover.outputs.actions-sha }}
@@ -510,17 +587,26 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         if: ${{ needs.discover.result == 'success' }}
+        env:
+          BASH_ENV: ""
+          NODE_OPTIONS: ""
+          LD_PRELOAD: ""
         with:
           pattern: pc-${{ needs.discover.outputs.nonce }}-build-*
           path: status
       - uses: actions/download-artifact@v4
         if: ${{ needs.discover.result == 'success' }}
+        env:
+          BASH_ENV: ""
+          NODE_OPTIONS: ""
+          LD_PRELOAD: ""
         with:
           pattern: pc-${{ needs.discover.outputs.nonce }}-handshake-*
           path: status
       - name: Compat table
         env:
           BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ACTIONS_SHA: ${{ needs.discover.outputs.actions-sha }}
           VERSION: ${{ needs.discover.outputs.version }}
           LEGS: ${{ needs.discover.outputs.legs }}

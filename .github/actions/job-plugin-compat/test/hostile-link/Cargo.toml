@@ -1,0 +1,11 @@
+[package]
+name = "hostile-link"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[package.metadata.orca]
+
+[[bin]]
+name = "hostile-link"
+path = "src/main.rs"

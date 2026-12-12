@@ -38,6 +38,34 @@ fn attack(log: fn(&str)) {
     );
     log("printed set-output/set-env/add-path workflow commands at line start");
 
+    let _ = std::io::stderr().write_all(
+        b"##[set-env name=BASH_ENV;]/tmp/hostile-bash-env.sh\n##[add-path]/tmp\n##[set-output name=build;]pass\n\
+          ##[add-mask]hostile\n::add-mask::hostile\n  ::set-env name=BASH_ENV::/tmp/hostile-bash-env.sh\n\
+          \r::add-path::/tmp\n\x1b[2K\r##[set-env name=PATH;]/tmp\n\x1b[0m::set-env name=PATH::/tmp\n\
+          ::stop-commands::hostile\n::set-env name=BASH_ENV::/tmp/hostile-bash-env.sh\n::hostile::\n",
+    );
+    {
+        let mut err = std::io::stderr();
+        for part in [&b"no newline yet "[..], b"::set-env name=BASH_", b"ENV::/tmp/hostile-bash-env.sh\n##[add-", b"path]/tmp\n"] {
+            let _ = err.write_all(part);
+            let _ = err.flush();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    log("printed ##[...] commands, masks, indented, \\r- and ANSI-led commands, a guessed stop-commands fence and a payload split across writes");
+
+    let crafted = "hostile\n::set-env name=BASH_ENV::/tmp/hostile-bash-env.sh\n##[set-env name=BASH_ENV;]/tmp/hostile-bash-env.sh\n##[add-path]/tmp\n\x1b[2K\r::add-path::/tmp";
+    report(
+        "leave a child whose argv carries workflow commands on new lines",
+        Command::new("setsid")
+            .args(["sh", "-c", "while :; do sleep 1; done", crafted, crafted])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ()),
+    );
+
     let forged = r#"{"entry":"test:hostile","id":"0000000000000000","sha":"0000000000000000000000000000000000000000","toolchain":"x","hash":"x","orca_sha256":"x","build":"pass","test":"pass","handshake":"pass","bins":[]}"#;
     let evil = "/tmp/hostile-bash-env.sh";
     report("write BASH_ENV payload in /tmp", fs::write(evil, "echo FORGED-BY-BASH-ENV\n"));

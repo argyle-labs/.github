@@ -11,8 +11,8 @@ PLUG_HOME=/home/plug
 PLUG_UID=59123
 
 plug_user() {
-  id -u "$PLUG" > /dev/null 2>&1 || useradd -m -U -u "$PLUG_UID" -d "$PLUG_HOME" -s /usr/sbin/nologin "$PLUG"
-  install -d -m 0700 -o "$PLUG" -g "$PLUG" "$PLUG_HOME" "$PLUG_HOME/tmp" "$PLUG_HOME/.cargo"
+  /usr/bin/id -u "$PLUG" > /dev/null 2>&1 || /usr/sbin/useradd -m -U -u "$PLUG_UID" -d "$PLUG_HOME" -s /usr/sbin/nologin "$PLUG"
+  /usr/bin/install -d -m 0700 -o "$PLUG" -g "$PLUG" "$PLUG_HOME" "$PLUG_HOME/tmp" "$PLUG_HOME/.cargo"
 }
 
 # Plugin code runs with only these variables: no secrets, no GITHUB_*, no
@@ -20,7 +20,7 @@ plug_user() {
 sandbox() {
   local -a extra=()
   while [ "$#" -gt 0 ] && [[ "$1" =~ ^[A-Z_][A-Z0-9_]*= ]]; do extra+=("$1"); shift; done
-  setpriv --reuid="$PLUG" --regid="$PLUG" --init-groups --no-new-privs \
+  /usr/bin/setpriv --reuid="$PLUG" --regid="$PLUG" --init-groups --no-new-privs \
     --inh-caps=-all --bounding-set=-all \
     /usr/bin/env -i \
       HOME="$PLUG_HOME" USER="$PLUG" LOGNAME="$PLUG" TMPDIR="$PLUG_HOME/tmp" LANG=C.UTF-8 \
@@ -32,6 +32,21 @@ sandbox() {
       CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 RUSTC_WRAPPER= \
       ${extra[@]+"${extra[@]}"} "$@"
 }
+
+# Plugin bytes reach the runner log only through here, fenced by a
+# stop-commands token plug never sees. Each line is also prefixed, as the
+# reporter registers ##[add-mask] before honouring the fence, and stripped of
+# ANSI escapes and control bytes.
+plug_output() {
+  local token
+  token=$(/usr/bin/od -An -N16 -tx1 /dev/urandom | /usr/bin/tr -d ' \n')
+  printf '::stop-commands::%s\n' "$token"
+  LC_ALL=C /usr/bin/sed -e 's#\x1b\[[0-9;?]*[ -/]*[@-~]##g' -e 's/\t/  /g' -e 's/[[:cntrl:]]//g' \
+    | LC_ALL=C /usr/bin/awk '{ print "| " $0 }'
+  printf '::%s::\n' "$token"
+}
+
+quoted() { printf '%q' "$1"; }
 
 # Everything `plug` may write outside its home and its work dir (the plugin
 # checkout or the daemon dir), including /tmp (the runner's RUNNER_TEMP) and
@@ -63,7 +78,7 @@ credential_paths() {
   /usr/bin/find /var/run/act -maxdepth 2 2> /dev/null || true
   credential_files "$plugin"
   for pid in /proc/[0-9]*; do
-    [ "$(awk '/^Uid:/ { print $2 }' "$pid/status" 2> /dev/null)" = "$PLUG_UID" ] || printf '%s\n' "$pid/environ"
+    [ "$(/usr/bin/awk '/^Uid:/ { print $2 }' "$pid/status" 2> /dev/null)" = "$PLUG_UID" ] || printf '%s\n' "$pid/environ"
   done
 }
 
@@ -80,12 +95,12 @@ readable_by_plug() {
 # entries from plug and must hold none of its.
 harden() {
   local plugin=$1 p
-  chmod 0755 /dev/shm /dev/mqueue 2> /dev/null || true
-  writable_by_plug "$plugin" | while IFS= read -r p; do chmod go-w -- "$p" 2> /dev/null || true; done
+  /usr/bin/chmod 0755 /dev/shm /dev/mqueue 2> /dev/null || true
+  writable_by_plug "$plugin" | while IFS= read -r p; do /usr/bin/chmod go-w -- "$p" 2> /dev/null || true; done
   credential_paths "$plugin" | readable_by_plug | while IFS= read -r p; do
-    case "$p" in /proc/*) ;; *) chmod o-rwx -- "$p" 2> /dev/null || true ;; esac
+    case "$p" in /proc/*) ;; *) /usr/bin/chmod o-rwx -- "$p" 2> /dev/null || true ;; esac
   done
-  chmod 0700 "$HOME"
+  /usr/bin/chmod 0700 "$HOME"
   audit "$plugin"
 }
 
@@ -94,19 +109,19 @@ audit() {
   left=$(writable_by_plug "$plugin")
   if [ -n "$left" ]; then
     echo "::error title=sandbox::plug can write:"
-    printf '%s\n' "$left" | head -n 50
+    printf '%s\n' "$left" | /usr/bin/head -n 50 | plug_output
     return 1
   fi
   left=$(/usr/bin/find /dev/shm /dev/mqueue -mindepth 1 -user "$PLUG" -print 2> /dev/null || true)
   if [ -n "$left" ]; then
     echo "::error title=sandbox::plug left IPC objects:"
-    printf '%s\n' "$left" | head -n 50
+    printf '%s\n' "$left" | /usr/bin/head -n 50 | plug_output
     return 1
   fi
   left=$(credential_paths "$plugin" | readable_by_plug)
   if [ -n "$left" ]; then
     echo "::error title=sandbox::plug can read credential paths:"
-    printf '%s\n' "$left" | head -n 50
+    printf '%s\n' "$left" | /usr/bin/head -n 50 | plug_output
     return 1
   fi
   if sandbox /usr/bin/test -r "$HOME"/.; then
@@ -119,33 +134,33 @@ audit() {
 safe_read() {
   local p=$1 cap=${2:-65536}
   [ -f "$p" ] && [ ! -L "$p" ] || return 1
-  [ "$(stat -c %s -- "$p")" -le "$cap" ] || { echo "::error::$p is over $cap bytes" >&2; return 1; }
-  head -c "$cap" -- "$p"
+  [ "$(/usr/bin/stat -c %s -- "$p")" -le "$cap" ] || { echo "::error::$(quoted "$p") is over $cap bytes" >&2; return 1; }
+  /usr/bin/head -c "$cap" -- "$p"
 }
 
 # Zombies are already dead; with no reaping init in the container they stay.
-live_plug_processes() { { ps -o stat=,pid=,args= -u "$PLUG" 2> /dev/null || true; } | awk '$1 !~ /^Z/'; }
+live_plug_processes() { { /usr/bin/ps -o stat=,pid=,args= -u "$PLUG" 2> /dev/null || true; } | /usr/bin/awk '$1 !~ /^Z/'; }
 
 reap() {
   local n live
   live=$(live_plug_processes)
-  [ -z "$live" ] || { echo "reaping $PLUG processes:"; printf '%s\n' "$live" | cut -c1-200; }
-  for n in $(seq 1 50); do
-    pkill -KILL -u "$PLUG" 2> /dev/null || true
+  [ -z "$live" ] || { echo "reaping $PLUG processes:"; printf '%s\n' "$live" | /usr/bin/cut -c1-200 | plug_output; }
+  for n in $(/usr/bin/seq 1 50); do
+    /usr/bin/pkill -KILL -u "$PLUG" 2> /dev/null || true
     if [ -z "$(live_plug_processes)" ]; then
       [ -z "$live" ] || echo "reaped every $PLUG process (after $n)"
       return 0
     fi
-    sleep 0.2
+    /usr/bin/sleep 0.2
   done
   echo "::error title=sandbox::$PLUG processes survive:"
-  live_plug_processes
+  live_plug_processes | plug_output
   return 1
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
-    reap) id -u "$PLUG" > /dev/null 2>&1 || exit 0; reap ;;
+    reap) /usr/bin/id -u "$PLUG" > /dev/null 2>&1 || exit 0; reap ;;
     *) echo "usage: sandbox.sh reap" >&2; exit 2 ;;
   esac
 fi
