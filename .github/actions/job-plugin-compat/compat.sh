@@ -35,7 +35,7 @@ orca_unchanged() {
     || { echo "::error::orca binary changed since its checksum was verified"; return 1; }
 }
 
-in_plugin() { (cd "$plugin" && sandbox "$@"); }
+in_plugin() { (cd "$plugin" && sandbox "$@" < /dev/null); }
 
 build_plugin() {
   in_plugin /bin/bash -c 'set -e; if [ -f ui/package.json ]; then (cd ui && npm ci && npm run build); fi; cargo build --release'
@@ -45,7 +45,7 @@ build_plugin() {
 plug_orca() {
   orca_unchanged || return 1
   in_plugin ORCA_HOME="$daemon_dir/home" ORCA_HTTP_PORT="$port" ORCA_HTTPS_PORT=$((port + 1)) \
-    ORCA_MESH_PORT=$((port + 2)) "$ORCA_BIN" "$@"
+    ORCA_MESH_PORT=$((port + 2)) /usr/bin/timeout -k 5 180 "$ORCA_BIN" "$@"
 }
 
 # orca as root, from a root-owned home holding only the daemon's loopback
@@ -53,7 +53,7 @@ plug_orca() {
 trusted_orca() {
   orca_unchanged || return 1
   ORCA_HOME="$query_home" ORCA_HTTP_PORT="$port" ORCA_HTTPS_PORT=$((port + 1)) ORCA_MESH_PORT=$((port + 2)) \
-    "$ORCA_BIN" "$@"
+    timeout -k 5 60 "$ORCA_BIN" "$@" < /dev/null
 }
 
 # The probe (`--file` without `--name`) refuses to install and reports the
@@ -61,6 +61,7 @@ trusted_orca() {
 # daemon reporting it loaded to the trusted binary.
 install_and_verify() {
   local bin=$1 want=$2 out declared detail status tools listed
+  echo "probing $bin"
   out=$(plug_orca plugin create --action install --file "$plugin/target/release/$bin" --execute 2>&1) || true
   declared=$(sed -n "s/.*declares name '\([^']*\)'.*/\1/p" <<< "$out" | head -n1)
   if [ -z "$declared" ]; then
@@ -92,7 +93,7 @@ install_and_verify() {
 
 handshake_check() {
   local metadata bins entry token rc=0 ready=false
-  metadata=$(in_plugin cargo metadata --no-deps --format-version 1) \
+  metadata=$(in_plugin /usr/bin/timeout -k 5 300 cargo metadata --no-deps --format-version 1) \
     || { echo "::error::cargo metadata failed"; return 1; }
   mapfile -t bins < <(jq -r '.packages[] | select(.metadata.orca != null) | .name as $p | .targets[] | select(.kind | index("bin")) | "\(.name) \($p)"' <<< "$metadata")
   [ "${#bins[@]}" -gt 0 ] || { echo "::error::no bin target in a package with [package.metadata.orca]"; return 1; }
@@ -102,10 +103,11 @@ handshake_check() {
   port=$((20000 + RANDOM % 20000))
   orca_unchanged || return 1
   in_plugin ORCA_HOME="$daemon_dir/home" ORCA_HTTP_PORT="$port" ORCA_HTTPS_PORT=$((port + 1)) \
-    ORCA_MESH_PORT=$((port + 2)) "$ORCA_BIN" daemon > "$query_home/daemon.log" 2>&1 &
+    ORCA_MESH_PORT=$((port + 2)) "$ORCA_BIN" daemon < /dev/null > "$query_home/daemon.log" 2>&1 &
+  echo "orca v$ORCA_VERSION daemon starting as $PLUG on port $port"
   for _ in $(seq 1 60); do
     if in_plugin /usr/bin/test -s "$daemon_dir/home/secrets/loopback.token" \
-      && curl -fs -o /dev/null "http://127.0.0.1:$port/api/health"; then
+      && curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$port/api/health"; then
       ready=true
       break
     fi
