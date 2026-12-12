@@ -63,7 +63,7 @@ handshake_check() {
     return 1
   fi
   for bin in $bins; do
-    out=$("$dir/orca" plugin create --action install --file "$PWD/target/release/$bin" 2>&1)
+    out=$("$dir/orca" plugin create --action install --file "$PWD/target/release/$bin" --execute 2>&1)
     echo "$out"
     if grep -q "declares name '" <<< "$out"; then
       echo "$bin: handshake accepted by orca v$ORCA_VERSION"
