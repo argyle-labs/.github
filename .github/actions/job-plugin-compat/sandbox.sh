@@ -7,7 +7,7 @@ PLUG=plug
 PLUG_HOME=/home/plug
 # Image files extracted from tarballs keep their uid (often 1000), so `plug`
 # takes one no image layer uses.
-PLUG_UID=61234
+PLUG_UID=59123
 
 plug_user() {
   id -u "$PLUG" > /dev/null 2>&1 || useradd -m -U -u "$PLUG_UID" -d "$PLUG_HOME" -s /usr/sbin/nologin "$PLUG"
@@ -37,7 +37,7 @@ sandbox() {
 writable_by_plug() {
   local plugin=$1
   sandbox /usr/bin/find / \( -path /proc -o -path /sys -o -path /dev -o -path "$PLUG_HOME" -o -path "$plugin" \) -prune \
-    -o -writable -print 2> /dev/null || true
+    -o ! -type l -writable -print 2> /dev/null || true
 }
 
 # Revokes every write `plug` holds outside its own dirs, then fails closed
