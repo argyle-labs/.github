@@ -1,0 +1,206 @@
+name: Plugin compat
+
+# Builds, tests and handshakes every plugin against one orca release
+# (job-plugin-compat per plugin) and fails if any plugin breaks. orca's release
+# runs it against each RC once its crates are published, before the stable
+# draft:
+#
+#   plugin-compat:
+#     needs: crates
+#     uses: argyle-labs/.github/.github/workflows/plugin-compat.yml@main
+#     with:
+#       orca-version: ${{ github.event.release.tag_name || inputs.version }}
+#     secrets: inherit
+#
+# The roster is every non-archived argyle-labs repo with the `plugin` topic, the
+# marker orca's plugin catalog discovers by; if that listing fails or is empty,
+# job-plugin-compat/plugins.txt is used.
+
+on:
+  workflow_call:
+    inputs:
+      orca-version:
+        description: 'orca release version; a leading `v` is dropped.'
+        required: true
+        type: string
+      plugins:
+        description: 'Whitespace-separated `repo` or `repo@ref` entries. Empty discovers by topic.'
+        required: false
+        type: string
+        default: ""
+      pin:
+        description: '`true` pins the orca crates to orca-version; `false` builds each plugin as locked.'
+        required: false
+        type: string
+        default: "true"
+      actions-ref:
+        description: 'argyle-labs/.github ref the shared actions are taken from.'
+        required: false
+        type: string
+        default: main
+      max-parallel:
+        required: false
+        type: number
+        default: 6
+  workflow_dispatch:
+    inputs:
+      orca-version:
+        description: 'orca release version; a leading `v` is dropped.'
+        required: true
+        type: string
+      plugins:
+        description: 'Whitespace-separated `repo` or `repo@ref` entries. Empty discovers by topic.'
+        required: false
+        type: string
+        default: ""
+      pin:
+        description: '`true` pins the orca crates to orca-version; `false` builds each plugin as locked.'
+        required: false
+        type: string
+        default: "true"
+      actions-ref:
+        description: 'argyle-labs/.github ref the shared actions are taken from.'
+        required: false
+        type: string
+        default: main
+      max-parallel:
+        required: false
+        type: number
+        default: 6
+
+env:
+  CARGO_REGISTRIES_GITEA_INDEX: sparse+https://gitea.scottkey.me/api/packages/argyle-labs/cargo/
+  CARGO_TERM_COLOR: always
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_NET_RETRY: "10"
+  SCCACHE_REGION: ${{ vars.SCCACHE_REGION || 'garage' }}
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.list.outputs.plugins }}
+      version: ${{ steps.list.outputs.version }}
+    steps:
+      - name: Fetch shared CI actions
+        uses: actions/checkout@v4
+        with:
+          repository: argyle-labs/.github
+          ref: ${{ inputs.actions-ref }}
+          path: .ci
+          token: ${{ secrets.ORCA_FETCH_TOKEN }}
+
+      - id: list
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
+          API: ${{ github.api_url }}
+          PLUGINS: ${{ inputs.plugins }}
+          VERSION: ${{ inputs.orca-version }}
+        run: |
+          set -uo pipefail
+          echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+          entries=$PLUGINS
+          if [ -z "$entries" ]; then
+            page=1
+            while :; do
+              repos=$(curl -fsSL --retry 3 -H "Authorization: token $TOKEN" \
+                "$API/orgs/argyle-labs/repos?limit=50&page=$page") \
+                || { entries=""; echo "::warning::topic discovery failed; using plugins.txt"; break; }
+              entries="$entries $(jq -r '.[] | select(.archived | not) | select(.topics | index("plugin")) | .name' <<< "$repos")"
+              [ "$(jq length <<< "$repos")" -ge 50 ] || break
+              page=$((page + 1))
+            done
+            if [ -z "${entries// /}" ]; then
+              entries=$(grep -v '^#' .ci/.github/actions/job-plugin-compat/plugins.txt)
+            fi
+          fi
+          json=$(tr -s '[:space:]' '\n' <<< "$entries" | sed '/^$/d' | sort -u | jq -R . | jq -cs .)
+          echo "plugins=$json" >> "$GITHUB_OUTPUT"
+          echo "$(jq length <<< "$json") plugins: $json"
+
+  compat:
+    needs: discover
+    if: ${{ needs.discover.outputs.plugins != '[]' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
+      credentials:
+        username: ${{ secrets.CI_REGISTRY_USER }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.max-parallel }}
+      matrix:
+        plugin: ${{ fromJSON(needs.discover.outputs.plugins) }}
+    steps:
+      - name: Fetch shared CI actions
+        uses: actions/checkout@v4
+        with:
+          repository: argyle-labs/.github
+          ref: ${{ inputs.actions-ref }}
+          path: .ci
+          token: ${{ secrets.ORCA_FETCH_TOKEN }}
+
+      - name: Plugin
+        id: p
+        env:
+          ENTRY: ${{ matrix.plugin }}
+        run: |
+          repo=${ENTRY%%@*}
+          ref=main
+          [ "$repo" = "$ENTRY" ] || ref=${ENTRY#*@}
+          printf 'repo=%s\nref=%s\n' "$repo" "$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Compat ${{ matrix.plugin }}
+        uses: ./.ci/.github/actions/job-plugin-compat
+        with:
+          repo: ${{ steps.p.outputs.repo }}
+          ref: ${{ steps.p.outputs.ref }}
+          orca-version: ${{ needs.discover.outputs.version }}
+          pin: ${{ inputs.pin }}
+          orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
+          sccache-endpoint: ${{ vars.SCCACHE_ENDPOINT }}
+          sccache-access-key: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
+          sccache-secret-key: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: compat-status-${{ steps.p.outputs.repo }}
+          path: compat-status/
+          retention-days: 3
+
+  summary:
+    needs: [discover, compat]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: status
+      - name: Compat table
+        shell: bash
+        env:
+          VERSION: ${{ needs.discover.outputs.version }}
+          EXPECTED: ${{ needs.discover.outputs.plugins }}
+        run: |
+          set -uo pipefail
+          rows=$(find status -name '*.json' -type f -exec cat {} + | jq -s 'sort_by(.repo)')
+          missing=$(jq -r --argjson rows "$rows" '.[] | split("@")[0] as $r | select([$rows[].repo] | index($r) | not) | $r' <<< "$EXPECTED")
+          {
+            echo "### Plugin compat against orca $VERSION"
+            echo "| plugin | ref | build | test | handshake |"
+            echo "|---|---|---|---|---|"
+            jq -r '.[] | "| \(.repo) | \(.ref) `\(.sha[:8])` | \(.build) | \(.test) | \(.handshake) |"' <<< "$rows"
+            for r in $missing; do echo "| $r | | no result | | |"; done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          broken=$(jq -r '.[] | select(.build == "fail" or .test == "fail" or .handshake == "fail" or .build == "skip") | .repo' <<< "$rows")
+          broken=$(printf '%s\n%s\n' "$broken" "$missing" | sed '/^$/d' | paste -sd' ' -)
+          if [ -n "$broken" ]; then
+            echo "::error title=plugin compat::orca $VERSION breaks: $broken"
+            exit 1
+          fi

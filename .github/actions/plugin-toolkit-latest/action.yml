@@ -10,13 +10,19 @@ description: >
   Fails if no manifest requirement was rewritten or the lock holds duplicate
   entries; `cargo update` is retried only on network errors. Outputs `crate@version` for
   both so callers can fold them into pass/cache keys, which hash committed blobs
-  and never see this update.
+  and never see this update. With `version` set, both are pinned to exactly
+  that version instead, and every other `orca-*` registry crate in the lock
+  must land on it too.
 
 inputs:
   working-directory:
     description: 'Cargo workspace root.'
     required: false
     default: "."
+  version:
+    description: 'Exact orca crate version to pin to instead of the latest published.'
+    required: false
+    default: ""
 
 outputs:
   versions:
@@ -30,4 +36,6 @@ runs:
       id: update
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        VERSION: ${{ inputs.version }}
       run: /bin/bash "$GITHUB_ACTION_PATH/update.sh"

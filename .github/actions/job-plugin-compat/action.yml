@@ -1,0 +1,143 @@
+name: CI job — plugin compat
+description: >
+  One plugin against one orca release: check out the plugin at `ref`, pin
+  orca-plugin-toolkit and every other `orca-*` crate to `orca-version`
+  (plugin-toolkit-latest `version`), `cargo build --release`, `cargo test`, then
+  hand the binary to that release's daemon for the handshake (compat.sh). A
+  pass is recorded in ci-pass-cache keyed on (plugin sha, orca version, pin), so
+  an unchanged pair is skipped. Writes `<status-dir>/<repo>.json` for the
+  plugin-compat summary and fails the job on any failed phase.
+
+inputs:
+  repo:
+    description: 'Plugin repo name under argyle-labs.'
+    required: true
+  ref:
+    description: 'Plugin ref to check out.'
+    required: false
+    default: main
+  orca-version:
+    description: 'orca release version, without the leading `v` (e.g. `0.2.8`).'
+    required: true
+  pin:
+    description: '`true` pins the orca crates to `orca-version`; `false` builds the plugin as locked.'
+    required: false
+    default: "true"
+  status-dir:
+    required: false
+    default: compat-status
+  orca-fetch-token:
+    description: 'Pass `secrets.ORCA_FETCH_TOKEN`: reads the plugin repo and the orca release.'
+    required: true
+  sccache-endpoint:
+    required: false
+    default: ""
+  sccache-access-key:
+    required: false
+    default: ""
+  sccache-secret-key:
+    required: false
+    default: ""
+
+outputs:
+  build:
+    value: ${{ steps.result.outputs.build }}
+  test:
+    value: ${{ steps.result.outputs.test }}
+  handshake:
+    value: ${{ steps.result.outputs.handshake }}
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout ${{ inputs.repo }}@${{ inputs.ref }}
+      uses: actions/checkout@v4
+      with:
+        repository: argyle-labs/${{ inputs.repo }}
+        ref: ${{ inputs.ref }}
+        path: plugin
+        token: ${{ inputs.orca-fetch-token }}
+
+    - name: Pass key
+      id: key
+      shell: bash
+      working-directory: plugin
+      env:
+        VERSION: ${{ inputs.orca-version }}
+        PIN: ${{ inputs.pin }}
+      run: |
+        sha=$(git rev-parse HEAD)
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        echo "hash=$(printf '%s|%s|%s' "$sha" "$VERSION" "$PIN" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+    - name: Pass cache
+      id: pass
+      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
+      with:
+        mode: check
+        job: plugin-compat/${{ inputs.repo }}
+        hash: ${{ steps.key.outputs.hash }}
+        endpoint: ${{ inputs.sccache-endpoint }}
+        access-key: ${{ inputs.sccache-access-key }}
+        secret-key: ${{ inputs.sccache-secret-key }}
+
+    - name: Set up Rust (toolchain, sccache)
+      if: ${{ steps.pass.outputs.hit != 'true' }}
+      uses: argyle-labs/.github/.github/actions/rust-setup@main
+      with:
+        working-directory: plugin
+        wrap-cc: 'true'
+        sccache-endpoint: ${{ inputs.sccache-endpoint }}
+        sccache-access-key: ${{ inputs.sccache-access-key }}
+        sccache-secret-key: ${{ inputs.sccache-secret-key }}
+
+    - name: Pin orca crates to ${{ inputs.orca-version }}
+      if: ${{ steps.pass.outputs.hit != 'true' && inputs.pin == 'true' }}
+      shell: bash
+      working-directory: plugin
+      env:
+        VERSION: ${{ inputs.orca-version }}
+      run: /bin/bash "$GITHUB_ACTION_PATH/../plugin-toolkit-latest/update.sh"
+
+    - name: Build, test, handshake
+      id: run
+      if: ${{ steps.pass.outputs.hit != 'true' }}
+      shell: bash
+      working-directory: plugin
+      env:
+        ORCA_VERSION: ${{ inputs.orca-version }}
+        ORCA_TOKEN: ${{ inputs.orca-fetch-token }}
+      run: /bin/bash "$GITHUB_ACTION_PATH/compat.sh"
+
+    - name: Record pass
+      if: ${{ steps.pass.outputs.hit != 'true' && steps.run.outcome == 'success' }}
+      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
+      with:
+        mode: record
+        job: plugin-compat/${{ inputs.repo }}
+        hash: ${{ steps.key.outputs.hash }}
+        endpoint: ${{ inputs.sccache-endpoint }}
+        access-key: ${{ inputs.sccache-access-key }}
+        secret-key: ${{ inputs.sccache-secret-key }}
+
+    - name: Status
+      id: result
+      if: ${{ always() }}
+      shell: bash
+      env:
+        REPO: ${{ inputs.repo }}
+        REF: ${{ inputs.ref }}
+        SHA: ${{ steps.key.outputs.sha }}
+        HIT: ${{ steps.pass.outputs.hit }}
+        BUILD: ${{ steps.run.outputs.build }}
+        TEST: ${{ steps.run.outputs.test }}
+        HANDSHAKE: ${{ steps.run.outputs.handshake }}
+        DIR: ${{ inputs.status-dir }}
+      run: |
+        if [ "$HIT" = true ]; then BUILD=cached TEST=cached HANDSHAKE=cached; fi
+        BUILD=${BUILD:-fail} TEST=${TEST:-skip} HANDSHAKE=${HANDSHAKE:-skip}
+        printf 'build=%s\ntest=%s\nhandshake=%s\n' "$BUILD" "$TEST" "$HANDSHAKE" >> "$GITHUB_OUTPUT"
+        mkdir -p "$DIR"
+        jq -n --arg repo "$REPO" --arg ref "$REF" --arg sha "$SHA" \
+          --arg build "$BUILD" --arg test "$TEST" --arg handshake "$HANDSHAKE" \
+          '{repo: $repo, ref: $ref, sha: $sha, build: $build, test: $test, handshake: $handshake}' > "$DIR/$REPO.json"

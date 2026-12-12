@@ -75,7 +75,7 @@ published() {
 
 pins=()
 plain=()
-v=""
+v=${VERSION:-}
 for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
   found=(); while IFS= read -r e; do found+=("$e"); done < <(entries "$p")
   [ "${#found[@]}" -le 1 ] || { echo "::error::Cargo.lock has ${#found[@]} entries for $p (${found[*]}); expected one"; exit 1; }
@@ -88,7 +88,7 @@ for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
         v=$(INDEX_URL=$src /bin/bash "$here/../crate-latest/latest.sh" orca-plugin-toolkit) || { echo "::error::index lookup for orca-plugin-toolkit failed ($src)"; exit 1; }
         [ -n "$v" ] || { echo "::error::no published (non-yanked) version of orca-plugin-toolkit in $src"; exit 1; }
       fi
-      if [ "$p" != orca-plugin-toolkit ]; then
+      if [ "$p" != orca-plugin-toolkit ] || [ -n "${VERSION:-}" ]; then
         vers=$(published "$src" "$p") || { echo "::error::index lookup for $p failed ($src)"; exit 1; }
         grep -qxF -- "$v" <<< "$vers" || { echo "::error title=toolkit lockstep::$p has no published (non-yanked) $v in $src; orca-plugin-toolkit and $p are pinned to the same version"; exit 1; }
       fi
@@ -105,6 +105,18 @@ done
 for p in ${plain[@]+"${plain[@]}"}; do
   retry cargo update -p "$p"
 done
+
+if [ -n "${VERSION:-}" ]; then
+  stray=$(awk -v want="$VERSION" '
+    function flush() { if (n ~ /^orca-/ && s ~ /^sparse\+/ && v != want) print n "@" v }
+    /^\[\[package\]\]/ { flush(); n = v = s = ""; next }
+    /^name = /         { gsub(/"/, "", $3); n = $3 }
+    /^version = /      { gsub(/"/, "", $3); v = $3 }
+    /^source = /       { gsub(/"/, "", $3); s = $3 }
+    END                { flush() }
+  ' Cargo.lock | paste -sd, -)
+  [ -z "$stray" ] || { echo "::error title=orca crates not at $VERSION::$stray"; exit 1; }
+fi
 
 versions=()
 for p in orca-plugin-toolkit orca-plugin-toolkit-build; do

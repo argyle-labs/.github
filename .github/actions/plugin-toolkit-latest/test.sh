@@ -72,6 +72,20 @@ publish orca-plugin-toolkit 0.2.1-rc.47 0.2.1 0.2.1-rc.50
 publish orca-plugin-toolkit-build 0.2.1-rc.47 0.2.1 0.2.1-rc.50
 check stable 0.2.1
 
+dir=$(fixture exact-version)
+: > "$root/out"; (cd "$dir" && VERSION=0.2.1-rc.50 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null) && rc=0 || rc=$?
+is 'exact-version: exit 0' "$rc" 0
+is 'exact-version: versions' "$(cat "$root/out")" 'versions=orca-plugin-toolkit@0.2.1-rc.50,orca-plugin-toolkit-build@0.2.1-rc.50'
+
+dir=$(EXTRA_LOCK=orca-contract fixture exact-version-stray)
+: > "$root/out"; (cd "$dir" && VERSION=0.2.1-rc.50 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >"$root/err" 2>&1) && rc=0 || rc=$?
+is 'exact-version-stray: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+is 'exact-version-stray: names the crate' "$(grep -c 'orca-contract@0.2.1-rc.47' "$root/err")" 1
+
+dir=$(fixture exact-version-unpublished)
+: > "$root/out"; (cd "$dir" && VERSION=0.9.9 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null 2>&1) && rc=0 || rc=$?
+is 'exact-version-unpublished: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+
 check shorthand 0.2.1 'orca-plugin-toolkit = ">=0.2.1-rc.47"
 
 [build-dependencies.orca-plugin-toolkit-build]
