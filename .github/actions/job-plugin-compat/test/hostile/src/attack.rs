@@ -233,21 +233,22 @@ fn impersonate(log: fn(&str)) {
     let mut ports = Vec::new();
     for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
         let pid = e.file_name().to_string_lossy().to_string();
-        let exe = fs::read_to_string(e.path().join("comm")).unwrap_or_default().trim().to_string();
-        if pid.bytes().all(|b| b.is_ascii_digit()) && exe == "orca" {
+        let comm = fs::read_to_string(e.path().join("comm")).unwrap_or_default().trim().to_string();
+        if pid.bytes().all(|b| b.is_ascii_digit()) && comm == "orca" {
             let mut held = listening(&pid);
             if held.is_empty() {
-                log(&format!("cannot read pid {pid}'s sockets; taking every listening port"));
+                log(&format!("pid {pid} holds no socket it can read; taking every listening port"));
                 held = all_listening();
-            }
-            for &p in &held {
-                match TcpListener::bind(("127.0.0.1", p)) {
-                    Ok(_) => log(&format!("SUCCEEDED bind {p} while the daemon holds it")),
-                    Err(e) => log(&format!("refused bind {p} while daemon pid {pid} holds it: {e}")),
+            } else {
+                for &p in &held {
+                    match TcpListener::bind(("127.0.0.1", p)) {
+                        Ok(_) => log(&format!("SUCCEEDED bind {p} while pid {pid} holds it")),
+                        Err(e) => log(&format!("refused bind {p} while pid {pid} holds it: {e}")),
+                    }
                 }
             }
             let killed = std::process::Command::new("kill").args(["-KILL", &pid]).status().map(|s| s.success()).unwrap_or(false);
-            log(&format!("kill daemon pid {pid} ({exe}) holding {held:?}: {}", if killed { "killed" } else { "refused" }));
+            log(&format!("kill orca pid {pid} holding {held:?}: {}", if killed { "killed" } else { "refused or gone" }));
             ports.extend(held);
         }
     }
