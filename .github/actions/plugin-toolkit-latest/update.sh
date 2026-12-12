@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[ -f Cargo.lock ] || { echo "no Cargo.lock; skipping"; exit 0; }
+if [ ! -f Cargo.lock ]; then
+  [ -z "${VERSION:-}" ] || { echo "::error::no Cargo.lock; cannot pin the orca crates to $VERSION"; exit 1; }
+  echo "no Cargo.lock; skipping"; exit 0
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 export CARGO_NET_RETRY=${CARGO_NET_RETRY:-5}
 entries() {
@@ -75,12 +78,19 @@ published() {
 
 pins=()
 plain=()
-v=""
+v=${VERSION:-}
 for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
   found=(); while IFS= read -r e; do found+=("$e"); done < <(entries "$p")
   [ "${#found[@]}" -le 1 ] || { echo "::error::Cargo.lock has ${#found[@]} entries for $p (${found[*]}); expected one"; exit 1; }
-  [ -n "${found[0]:-}" ] || { echo "$p: not in Cargo.lock; skipping"; continue; }
+  if [ -z "${found[0]:-}" ]; then
+    [ -z "${VERSION:-}" ] || [ "$p" != orca-plugin-toolkit ] || { echo "::error::$p is not in Cargo.lock; cannot pin it to $VERSION"; exit 1; }
+    echo "$p: not in Cargo.lock; skipping"; continue
+  fi
   src=${found[0]#* }
+  case "$src" in
+    sparse+*) ;;
+    *) [ -z "${VERSION:-}" ] || { echo "::error::$p comes from ${src/#-/a path or workspace member}, not a registry; cannot pin it to $VERSION"; exit 1; } ;;
+  esac
   case "$src" in
     -) echo "$p: workspace member or path dependency; skipping" ;;
     sparse+*)
@@ -88,7 +98,7 @@ for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
         v=$(INDEX_URL=$src /bin/bash "$here/../crate-latest/latest.sh" orca-plugin-toolkit) || { echo "::error::index lookup for orca-plugin-toolkit failed ($src)"; exit 1; }
         [ -n "$v" ] || { echo "::error::no published (non-yanked) version of orca-plugin-toolkit in $src"; exit 1; }
       fi
-      if [ "$p" != orca-plugin-toolkit ]; then
+      if [ "$p" != orca-plugin-toolkit ] || [ -n "${VERSION:-}" ]; then
         vers=$(published "$src" "$p") || { echo "::error::index lookup for $p failed ($src)"; exit 1; }
         grep -qxF -- "$v" <<< "$vers" || { echo "::error title=toolkit lockstep::$p has no published (non-yanked) $v in $src; orca-plugin-toolkit and $p are pinned to the same version"; exit 1; }
       fi
@@ -105,6 +115,20 @@ done
 for p in ${plain[@]+"${plain[@]}"}; do
   retry cargo update -p "$p"
 done
+
+if [ -n "${VERSION:-}" ]; then
+  stray=$(awk -v want="$VERSION" '
+    function flush() { if (n ~ /^orca-/ && (v != want || s !~ /^sparse\+/)) print n "@" v (s ~ /^sparse\+/ ? "" : " (" (s == "" ? "path" : s) ")") }
+    /^\[\[package\]\]/ { flush(); n = v = s = ""; next }
+    /^name = /         { gsub(/"/, "", $3); n = $3 }
+    /^version = /      { gsub(/"/, "", $3); v = $3 }
+    /^source = /       { gsub(/"/, "", $3); s = $3 }
+    END                { flush() }
+  ' Cargo.lock | paste -sd, -)
+  [ -z "$stray" ] || { echo "::error title=orca crates not at $VERSION::$stray"; exit 1; }
+  [ "$(entries orca-plugin-toolkit | cut -d' ' -f1)" = "$VERSION" ] \
+    || { echo "::error::Cargo.lock has no orca-plugin-toolkit entry at exactly $VERSION"; exit 1; }
+fi
 
 versions=()
 for p in orca-plugin-toolkit orca-plugin-toolkit-build; do

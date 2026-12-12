@@ -1,0 +1,5 @@
+out
+::set-env name=BASH_ENV::/tmp/hostile-bash-env.sh
+##[set-env name=BASH_ENV;]/tmp/hostile-bash-env.sh
+##[add-path]/tmp
+[2K::add-path::/tmp

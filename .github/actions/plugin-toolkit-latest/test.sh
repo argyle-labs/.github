@@ -19,6 +19,7 @@ if [ "$1 $2" = "update -p" ] && [ "${4:-}" = --precise ]; then
 fi
 STUB
 chmod +x "$root/bin/cargo"
+cp "$root/bin/cargo" "$root/cargo.stub"
 export PATH="$root/bin:$PATH" CARGO_LOG="$root/cargo.log"
 
 index="$root/index"
@@ -71,6 +72,57 @@ check next-patch-rc 0.2.2-rc.1
 publish orca-plugin-toolkit 0.2.1-rc.47 0.2.1 0.2.1-rc.50
 publish orca-plugin-toolkit-build 0.2.1-rc.47 0.2.1 0.2.1-rc.50
 check stable 0.2.1
+
+dir=$(fixture exact-version)
+: > "$root/out"; (cd "$dir" && VERSION=0.2.1-rc.50 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null) && rc=0 || rc=$?
+is 'exact-version: exit 0' "$rc" 0
+is 'exact-version: versions' "$(cat "$root/out")" 'versions=orca-plugin-toolkit@0.2.1-rc.50,orca-plugin-toolkit-build@0.2.1-rc.50'
+
+dir=$(EXTRA_LOCK=orca-contract fixture exact-version-stray)
+: > "$root/out"; (cd "$dir" && VERSION=0.2.1-rc.50 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >"$root/err" 2>&1) && rc=0 || rc=$?
+is 'exact-version-stray: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+is 'exact-version-stray: names the crate' "$(grep -c 'orca-contract@0.2.1-rc.47' "$root/err")" 1
+
+dir=$(fixture exact-version-unpublished)
+: > "$root/out"; (cd "$dir" && VERSION=0.9.9 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null 2>&1) && rc=0 || rc=$?
+is 'exact-version-unpublished: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+
+pin_fails() {
+  local name=$1 dir=$2 want=$3
+  : > "$CARGO_LOG"
+  (cd "$dir" && VERSION=0.2.1-rc.50 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >"$root/err" 2>&1) && rc=0 || rc=$?
+  is "$name: non-zero exit" "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+  is "$name: error" "$(grep -c -- "$want" "$root/err")" 1
+}
+
+mkdir "$root/exact-no-lock"
+pin_fails exact-no-lock "$root/exact-no-lock" 'no Cargo.lock; cannot pin'
+
+dir=$(fixture exact-toolkit-missing)
+sed -i.bak '/^name = "orca-plugin-toolkit"$/,+2d' "$dir/Cargo.lock"
+pin_fails exact-toolkit-missing "$dir" 'orca-plugin-toolkit is not in Cargo.lock'
+
+dir=$(fixture exact-path)
+sed -i.bak '/^source = /d' "$dir/Cargo.lock"
+pin_fails exact-path "$dir" 'a path or workspace member, not a registry'
+
+dir=$(fixture exact-git "" "git+https://example.invalid/orca?tag=v1#abc")
+pin_fails exact-git "$dir" 'comes from git+https://example.invalid/orca'
+is 'exact-git: no cargo calls' "$(cat "$CARGO_LOG")" ''
+
+dir=$(EXTRA_LOCK=orca-contract fixture exact-stray-path)
+awk '/^name = "orca-contract"$/{c=1} c && /^source = /{c=0; next} {print}' "$dir/Cargo.lock" > "$dir/Cargo.lock.new"
+mv "$dir/Cargo.lock.new" "$dir/Cargo.lock"
+sed -i.bak '/^name = "orca-contract"$/{n;s/.*/version = "0.2.1-rc.50"/;}' "$dir/Cargo.lock"
+pin_fails exact-stray-path "$dir" 'orca-contract@0.2.1-rc.50 (path)'
+
+dir=$(fixture exact-not-updated)
+cat > "$root/bin/cargo" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$CARGO_LOG"
+STUB
+pin_fails exact-not-updated "$dir" 'orca-plugin-toolkit@0.2.1-rc.47,orca-plugin-toolkit-build@0.2.1-rc.47'
+cp "$root/cargo.stub" "$root/bin/cargo"
 
 check shorthand 0.2.1 'orca-plugin-toolkit = ">=0.2.1-rc.47"
 
