@@ -39,10 +39,10 @@ uid_of() { awk '/^Uid:/ { print $2 }' "/proc/$1/status" 2> /dev/null; }
 started() { awk '{ print $22 }' "/proc/$1/stat" 2> /dev/null; }
 argv() { tr '\0' ' ' < "/proc/$1/cmdline" 2> /dev/null; }
 
-# The daemon is non-dumpable and root here lacks CAP_SYS_PTRACE, so its fds
-# are unreadable. Instead the port must still be held by exactly the sockets
-# it listened on when it was the only plug process, and the daemon must be the
-# same process: a rebind after killing it makes a new socket.
+# Root here lacks CAP_SYS_PTRACE, so another uid's /proc/<pid>/fd and exe are
+# unreadable. Instead the port must still be held by exactly the sockets the
+# daemon listened on when it was the only plug process, and the daemon must be
+# the same process: a rebind after killing it makes a new socket.
 daemon_holds_port() {
   local now p
   now=$(listener_inodes)
@@ -109,8 +109,7 @@ install_and_verify() {
 }
 
 # No plug process exists before this, so the one plug process running the
-# trusted orca binary is the daemon. It makes itself non-dumpable, which
-# leaves /proc/<pid> owned by root: its uid comes from status.
+# trusted orca binary as `daemon` is the daemon.
 start_daemon() {
   local pids others ready=false token
   [ -z "$(live_plug_processes)" ] || { echo "::error::plug processes exist before the daemon"; return 1; }

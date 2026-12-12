@@ -127,11 +127,13 @@ safe_read() {
 live_plug_processes() { ps -o stat=,pid=,args= -u "$PLUG" 2> /dev/null | awk '$1 !~ /^Z/'; }
 
 reap() {
-  local n
+  local n live
+  live=$(live_plug_processes)
+  [ -z "$live" ] || { echo "reaping $PLUG processes:"; printf '%s\n' "$live" | cut -c1-200; }
   for n in $(seq 1 50); do
     pkill -KILL -u "$PLUG" 2> /dev/null || true
     if [ -z "$(live_plug_processes)" ]; then
-      [ "$n" = 1 ] || echo "reaped every $PLUG process"
+      [ -z "$live" ] || echo "reaped every $PLUG process (after $n)"
       return 0
     fi
     sleep 0.2
