@@ -71,7 +71,7 @@ handshake_check() {
   # shellcheck disable=SC2064
   trap "kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf '$dir'" EXIT
   for _ in $(seq 1 60); do
-    if [ -s "$ORCA_HOME/secrets/loopback.token" ] && curl -fs -o /dev/null "http://127.0.0.1:$ORCA_HTTP_PORT/"; then
+    if [ -s "$ORCA_HOME/secrets/loopback.token" ] && curl -fs -o /dev/null "http://127.0.0.1:$ORCA_HTTP_PORT/api/health"; then
       ready=true
       break
     fi
