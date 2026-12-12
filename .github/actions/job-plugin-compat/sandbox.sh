@@ -58,18 +58,21 @@ harden() {
   fi
 }
 
+# Zombies are already dead; with no reaping init in the container they stay.
+live_plug_processes() { ps -o stat=,pid=,args= -u "$PLUG" 2> /dev/null | awk '$1 !~ /^Z/'; }
+
 reap() {
   local n
   for n in $(seq 1 50); do
     pkill -KILL -u "$PLUG" 2> /dev/null || true
-    if ! pgrep -u "$PLUG" > /dev/null 2>&1; then
+    if [ -z "$(live_plug_processes)" ]; then
       [ "$n" = 1 ] || echo "reaped every $PLUG process"
       return 0
     fi
     sleep 0.2
   done
   echo "::error title=sandbox::$PLUG processes survive:"
-  ps -o pid,user,args -u "$PLUG" || true
+  live_plug_processes
   return 1
 }
 
