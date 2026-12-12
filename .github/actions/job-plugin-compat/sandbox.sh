@@ -5,9 +5,12 @@ set -euo pipefail
 
 PLUG=plug
 PLUG_HOME=/home/plug
+# Image files extracted from tarballs keep their uid (often 1000), so `plug`
+# takes one no image layer uses.
+PLUG_UID=61234
 
 plug_user() {
-  id -u "$PLUG" > /dev/null 2>&1 || useradd -m -U -d "$PLUG_HOME" -s /usr/sbin/nologin "$PLUG"
+  id -u "$PLUG" > /dev/null 2>&1 || useradd -m -U -u "$PLUG_UID" -d "$PLUG_HOME" -s /usr/sbin/nologin "$PLUG"
   install -d -m 0700 -o "$PLUG" -g "$PLUG" "$PLUG_HOME" "$PLUG_HOME/tmp" "$PLUG_HOME/.cargo"
 }
 
