@@ -2,6 +2,12 @@ name: Self CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: self-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   lint:
@@ -28,6 +34,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/lib/test.sh
+      - name: Release tool self-test
+        run: bash .github/lib/actions-tag-test.sh
 
   job-release-version:
     runs-on: ubuntu-latest
@@ -150,3 +158,33 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/sccache-guard/test.sh
+
+  release:
+    if: ${{ github.event_name == 'push' }}
+    needs:
+      - lint
+      - semver-lib
+      - job-release-version
+      - release-tag
+      - plugin-size-check
+      - plugin-deps-policy
+      - cargo-target-cache
+      - plugin-toolkit-latest
+      - crate-latest
+      - source-hash
+      - crate-hashes
+      - sccache-guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      # The release tag and the major-tag move happen here: a tag pushed with the job token does not trigger actions-major-tag.
+      - name: Tag and move major
+        run: bash .github/lib/actions-tag.sh release "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
