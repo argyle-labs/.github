@@ -31,4 +31,5 @@ jobs:
       - name: Move vX to the release tag
         env:
           VERSION: ${{ inputs.version || github.event.release.tag_name || github.ref_name }}
+        shell: bash
         run: bash .github/lib/actions-tag.sh move "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"

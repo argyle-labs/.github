@@ -1,22 +1,28 @@
 #!/usr/bin/env bash
-# Usage: actions-tag.sh release <sha>   tag <sha> with the next patch vX.Y.Z, then move its major tag
+# Usage: actions-tag.sh release <sha>   tag <sha> with the next patch in RELEASE_MAJOR, then move the major tag
 #        actions-tag.sh move <vX.Y.Z>   point the major tag at an existing release tag
-# DRY_RUN=1 prints the pushes instead of running them.
+# DRY_RUN=1 prints the pushes to stderr instead of running them.
 set -euo pipefail
 
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/semver.sh"
 
-push() {
-  if [ -n "${DRY_RUN:-}" ]; then echo "dry-run: git push $*"; else git push "$@"; fi
+RELEASE_MAJOR=${RELEASE_MAJOR:-1}
+
+tag() {
+  git -c user.name=actions-major-tag -c user.email=actions-major-tag@argyle-labs.local tag "$@"
 }
 
-next_patch() {
-  local latest
-  latest=$(git tag -l 'v*' | semver_max --stable)
-  [ -n "$latest" ] || { echo v0.0.1; return; }
-  latest=${latest#v}
-  echo "v${latest%.*}.$(( ${latest##*.} + 1 ))"
+push() {
+  if [ -n "${DRY_RUN:-}" ]; then echo "dry-run: git push $*" >&2; else git push "$@"; fi
+}
+
+stable_tags() {
+  git tag -l 'v*' "$@" | semver_jq -Rr 'include "semver"; select(ltrimstr("v") | stable)'
+}
+
+latest_in_major() {
+  stable_tags "$@" | grep "^v${RELEASE_MAJOR}\." | semver_max --stable || true
 }
 
 move_major() {
@@ -25,28 +31,51 @@ move_major() {
   major=${version#v}
   major="v${major%%.*}"
   sha=$(git rev-parse "refs/tags/${version}^{commit}")
-  git tag -f "$major" "$sha" >/dev/null
+  tag -f "$major" "$sha" >/dev/null
   push -f origin "refs/tags/${major}"
   echo "${major} -> ${version} (${sha})"
 }
 
 release() {
-  local sha existing version
+  local sha head latest existing version higher
   sha=$(git rev-parse "${1:?sha}^{commit}")
-  existing=$(git tag -l 'v*' --points-at "$sha" | semver_max --stable)
-  if [ -n "$existing" ]; then
-    echo "${sha} already released as ${existing}"
+
+  higher=$(stable_tags | awk -F. -v m="$RELEASE_MAJOR" 'substr($1, 2) + 0 > m' | head -1)
+  if [ -n "$higher" ]; then
+    echo "::error::${higher} is above v${RELEASE_MAJOR}; set RELEASE_MAJOR to release a new major" >&2
+    return 1
+  fi
+
+  # A re-run of an older main commit must not tag it above, or move the major tag back from, a newer release.
+  head=$(git ls-remote origin refs/heads/main | cut -f1)
+  if [ "$sha" != "$head" ]; then
+    echo "::notice::${sha} is not main HEAD (${head}); skipping"
     return
   fi
-  version=$(next_patch)
-  git tag -a "$version" -m "$version" "$sha"
+  latest=$(latest_in_major)
+  if [ -n "$latest" ] && ! git merge-base --is-ancestor "refs/tags/${latest}" "$sha"; then
+    echo "::notice::${latest} is not an ancestor of ${sha}; skipping"
+    return
+  fi
+
+  existing=$(latest_in_major --points-at "$sha")
+  if [ -n "$existing" ]; then
+    echo "${sha} already released as ${existing}"
+    move_major "$existing"
+    return
+  fi
+
+  if [ -n "$latest" ]; then
+    latest=${latest#v}
+    version="v${latest%.*}.$(( ${latest##*.} + 1 ))"
+  else
+    version="v${RELEASE_MAJOR}.0.0"
+  fi
+  tag -a "$version" -m "$version" "$sha"
   push origin "refs/tags/${version}"
   echo "${version} (${sha})"
   move_major "$version"
 }
-
-git config user.name  "actions-release"
-git config user.email "actions-release@argyle-labs.local"
 
 case ${1-} in
   release) release "${2-}" ;;
