@@ -64,7 +64,7 @@ inputs:
     required: false
     default: "true"
   size-check:
-    description: 'Run plugin-size-check: release-profile bin size and dependency count vs the PR base commit (its build is cached by commit, toolkit and image; a miss builds it here); one PR comment. A push records its own build as the baseline for PRs based on it.'
+    description: 'Run plugin-size-check: release-profile bin size vs the newest default-branch build recorded for the PR base branch (same image, rustc, toolkit, profile), else a build of the PR base commit, else the latest release asset; dependency count vs the PR base; one PR comment. Every default-branch push records its build.'
     required: false
     default: "true"
   sccache-endpoint:
@@ -124,6 +124,18 @@ runs:
         endpoint: ${{ inputs.sccache-endpoint }}
         access-key: ${{ inputs.sccache-access-key }}
         secret-key: ${{ inputs.sccache-secret-key }}
+    - name: Size check scope
+      id: size
+      shell: bash
+      env:
+        ENABLED: ${{ inputs.size-check }}
+        SELECTED: ${{ steps.sel.outputs.selection != '' }}
+        RECORD: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}
+      run: |
+        run=false; record=false
+        if [ "$ENABLED" = true ] && { [ "$SELECTED" = true ] || [ "$RECORD" = true ]; }; then run=true; fi
+        if [ "$run" = true ] && [ "$RECORD" = true ]; then record=true; fi
+        { echo "run=$run"; echo "record=$record"; } >> "$GITHUB_OUTPUT"
     - name: Write crate hashes
       shell: bash
       env:
@@ -145,7 +157,7 @@ runs:
       shell: bash
       run: echo "Unchanged — reusing build + test pass for every crate" | tee -a "$GITHUB_STEP_SUMMARY"
     - name: Set up Rust (toolchain, sccache)
-      if: ${{ steps.sel.outputs.selection != '' }}
+      if: ${{ steps.sel.outputs.selection != '' || steps.size.outputs.run == 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:
         drop-cargo-config: ${{ inputs.drop-cargo-config }}
@@ -163,7 +175,7 @@ runs:
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
     - name: Pin workspace version
-      if: ${{ steps.sel.outputs.selection != '' && inputs.version-env != '' }}
+      if: ${{ (steps.sel.outputs.selection != '' || steps.size.outputs.run == 'true') && inputs.version-env != '' }}
       shell: bash
       env:
         VAR: ${{ inputs.version-env }}
@@ -191,8 +203,13 @@ runs:
         name: crate-selection
         path: crate-selection.json
         retention-days: 1
+    - name: Fetch UI build for size baseline
+      if: ${{ steps.size.outputs.run == 'true' && steps.sel.outputs.selection == '' && inputs.ui == 'true' }}
+      uses: argyle-labs/.github/.github/actions/fetch-artifacts@main
+      with:
+        artifacts: vite-dist:ui/dist
     - name: Release profile for size check
-      if: ${{ steps.sel.outputs.selection != '' && inputs.size-check == 'true' }}
+      if: ${{ steps.size.outputs.run == 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-release-profile@main
       with:
         strip: symbols
@@ -201,7 +218,7 @@ runs:
         opt-level: z
     - name: Build release bins for size check
       id: size-bins
-      if: ${{ steps.sel.outputs.selection != '' && inputs.size-check == 'true' }}
+      if: ${{ steps.size.outputs.run == 'true' }}
       shell: bash
       env:
         OPENSSL_NO_VENDOR: "0"
@@ -216,7 +233,7 @@ runs:
         target=$(rustc -vV | sed -n 's/^host: //p')
         args=()
         while IFS= read -r b; do args+=(--bin "$b"); done <<< "$bins"
-        cargo build --release --locked ${args[@]+"${args[@]}"}
+        timeout 1800 cargo build --release --locked ${args[@]+"${args[@]}"}
         dist="${RUNNER_TEMP:-/tmp}/size-dist"
         rm -rf "$dist" && mkdir -p "$dist"
         while IFS= read -r b; do cp "target/release/$b" "$dist/${b}-pr-${target}"; done <<< "$bins"
@@ -227,32 +244,40 @@ runs:
           echo "$bins"
           echo "EOF_BINS"
         } >> "$GITHUB_OUTPUT"
+    # Only default-branch pushes save baselines; a PR restores the newest one for
+    # its base branch and never writes the shared cache.
     - name: Size baseline key
       id: size-key
       if: ${{ steps.size-bins.outputs.dist != '' }}
       shell: bash
       env:
-        BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        BRANCH: ${{ github.event.pull_request.base.ref || github.ref_name }}
         TARGET: ${{ steps.size-bins.outputs.target }}
         TOOLKIT: ${{ steps.toolkit.outputs.versions }}
         IMAGE: ${{ inputs.image-tag }}
       run: |
         set -euo pipefail
-        env_hash=$(printf '%s\n' "$IMAGE" "$TOOLKIT" "$(env | grep '^CARGO_PROFILE_RELEASE_' | sort)" | sha256sum | cut -c1-16)
+        env_hash=$(printf '%s\n' "$IMAGE" "$TOOLKIT" "$(rustc -V)" "$(env | grep '^CARGO_PROFILE_RELEASE_' | sort)" | sha256sum | cut -c1-16)
+        prefix="plugin-size-${TARGET}-${BRANCH//\//-}-${env_hash}-"
         {
-          echo "key=plugin-size-${TARGET}-${BASE_SHA}-${env_hash}"
+          echo "prefix=$prefix"
+          echo "key=${prefix}${SHA}"
           echo "dir=${RUNNER_TEMP:-/tmp}/size-base"
         } >> "$GITHUB_OUTPUT"
     - name: Restore size baseline
-      id: size-restore
       if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' }}
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.size-key.outputs.dir }}
         key: ${{ steps.size-key.outputs.key }}
-    # Toolkit, profile and environment match the PR build, so the delta is the PR's own.
+        restore-keys: ${{ steps.size-key.outputs.prefix }}
+    # Runs only when no recorded baseline exists; never saved. A UI crate cannot
+    # build its base's ui/dist here, so it falls back to the release baseline.
     - name: Build size baseline at the PR base
-      if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' && steps.size-restore.outputs.cache-hit != 'true' }}
+      id: size-base
+      if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' }}
+      continue-on-error: true
       shell: bash
       env:
         OPENSSL_NO_VENDOR: "0"
@@ -260,44 +285,72 @@ runs:
         BINS: ${{ steps.size-bins.outputs.bins }}
         TARGET: ${{ steps.size-bins.outputs.target }}
         DIR: ${{ steps.size-key.outputs.dir }}
+        UI: ${{ inputs.ui }}
+        TOOLKIT: ${{ steps.toolkit.outputs.versions }}
         DROP_CARGO_CONFIG: ${{ inputs.drop-cargo-config }}
+        VERSION_ENV: ${{ inputs.version-env }}
       run: |
         set -euo pipefail
-        update="$GITHUB_ACTION_PATH/../plugin-toolkit-latest/update.sh"
-        target_dir=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)
-        wt="${RUNNER_TEMP:-/tmp}/size-base-src"
-        git rev-parse -q --verify "${BASE_SHA}^{commit}" >/dev/null || git fetch -q --depth 1 origin "$BASE_SHA"
-        git worktree add -q --detach "$wt" "$BASE_SHA"
-        trap 'git worktree remove --force "$wt" >/dev/null 2>&1 || true' EXIT
-        [ -d ui/dist ] && mkdir -p "$wt/ui" && cp -R ui/dist "$wt/ui/"
-        cd "$wt"
-        if [ "$DROP_CARGO_CONFIG" = true ] && [ -f .cargo/config.toml ]; then
-          awk '/^[[:space:]]*\[[^=]*\][[:space:]]*(#.*)?\r?$/ { skip = ($0 ~ /^[[:space:]]*\[[[:space:]]*["'\'']?patch["'\'']?[[:space:]]*[].]/) } !skip' .cargo/config.toml > .cargo/config.toml.tmp
-          mv .cargo/config.toml.tmp .cargo/config.toml
+        if [ -s "$DIR/base-sha" ]; then
+          echo "recorded baseline from $(cat "$DIR/base-sha")"
+          exit 0
         fi
-        /bin/bash "$update"
+        rm -rf "$DIR"
+        if [ "$UI" = true ]; then
+          echo "::warning title=plugin-size-check::no recorded ${GITHUB_BASE_REF} baseline for a UI crate; using the release baseline"
+          exit 0
+        fi
+        actions="$GITHUB_ACTION_PATH/.."
+        repo=$PWD
+        wt="${RUNNER_TEMP:-/tmp}/size-base-src"
+        target_dir="${RUNNER_TEMP:-/tmp}/size-base-target"
+        trap 'cd "$repo"; git worktree remove --force "$wt" >/dev/null 2>&1 || true; git worktree prune' EXIT
+        git rev-parse -q --verify "${BASE_SHA}^{commit}" >/dev/null \
+          || git fetch -q --depth 1 origin "$BASE_SHA" \
+          || git fetch -q --deepen 200 origin
+        git worktree add -q --detach "$wt" "$BASE_SHA"
+        cd "$wt"
+        [ "$DROP_CARGO_CONFIG" != true ] || /bin/bash "$actions/rust-setup/drop-cargo-patches.sh"
+        version=$(tr ',' '\n' <<< "$TOOLKIT" | sed -n 's/^orca-plugin-toolkit@//p' | head -1)
+        VERSION=$version /bin/bash "$actions/plugin-toolkit-latest/update.sh"
+        if [ -n "$VERSION_ENV" ]; then
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          export "$VERSION_ENV=${v}-dev+gci"
+        fi
         have=$(cargo metadata --no-deps --format-version 1 \
           | jq -r '.packages[].targets[] | select(.kind | index("bin")) | .name' | sort -u)
         args=()
         while IFS= read -r b; do
           grep -qxF "$b" <<< "$have" && args+=(--bin "$b")
         done <<< "$BINS"
-        rm -rf "$DIR" && mkdir -p "$DIR"
-        [ "${#args[@]}" -gt 0 ] || { echo "base has none of the PR's bins; no size baseline"; exit 0; }
-        CARGO_TARGET_DIR="$target_dir" cargo build --release --locked "${args[@]}"
+        [ "${#args[@]}" -gt 0 ] || { echo "::warning title=plugin-size-check::base has none of the PR's bins"; exit 0; }
+        CARGO_TARGET_DIR="$target_dir" timeout 1800 cargo build --release --locked "${args[@]}"
+        mkdir -p "$DIR"
         while IFS= read -r b; do
           f="$target_dir/release/$b"
           [ -f "$f" ] && cp "$f" "$DIR/${b}-base-${TARGET}"
         done <<< "$BINS"
+        echo "$BASE_SHA" > "$DIR/base-sha"
+    - name: Size baseline build failed
+      if: ${{ steps.size-base.outcome == 'failure' }}
+      shell: bash
+      env:
+        DIR: ${{ steps.size-key.outputs.dir }}
+      run: |
+        rm -rf "$DIR"
+        echo "::warning title=plugin-size-check::building the PR base failed; using the release baseline"
     - name: Record size baseline
-      if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'push' }}
+      if: ${{ steps.size-key.outputs.key != '' && steps.size.outputs.record == 'true' }}
       shell: bash
       env:
         DIST: ${{ steps.size-bins.outputs.dist }}
         DIR: ${{ steps.size-key.outputs.dir }}
-      run: rm -rf "$DIR" && cp -R "$DIST" "$DIR"
+      run: |
+        set -euo pipefail
+        rm -rf "$DIR" && cp -R "$DIST" "$DIR"
+        echo "$GITHUB_SHA" > "$DIR/base-sha"
     - name: Save size baseline
-      if: ${{ steps.size-key.outputs.key != '' && (github.event_name == 'push' || steps.size-restore.outputs.cache-hit != 'true') }}
+      if: ${{ steps.size-key.outputs.key != '' && steps.size.outputs.record == 'true' }}
       uses: actions/cache/save@v4
       continue-on-error: true
       with:
@@ -328,12 +381,12 @@ runs:
         fi
         cargo test --locked ${args[@]+"${args[@]}"} --doc
     - name: Plugin size check
-      if: ${{ steps.sel.outputs.selection != '' && inputs.size-check == 'true' }}
+      if: ${{ steps.size.outputs.run == 'true' }}
       uses: argyle-labs/.github/.github/actions/plugin-size-check@main
       with:
         base-ref: ${{ github.event.pull_request.base.sha }}
         base-dist-dir: ${{ github.event_name == 'pull_request' && steps.size-key.outputs.dir || '' }}
-        base-label: ${{ github.event.pull_request.base.ref }}@${{ github.event.pull_request.base.sha }}
+        base-label: ${{ github.event.pull_request.base.ref }}
         pr-number: ${{ github.event.pull_request.number }}
         dist-dir: ${{ steps.size-bins.outputs.dist }}
         bins: ${{ steps.size-bins.outputs.bins }}
