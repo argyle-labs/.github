@@ -31,19 +31,4 @@ jobs:
       - name: Move vX to the release tag
         env:
           VERSION: ${{ inputs.version || github.event.release.tag_name || github.ref_name }}
-        run: |
-          set -euo pipefail
-          # shellcheck source=/dev/null
-          . .github/lib/semver.sh
-          if ! semver_valid_tag --stable "$VERSION"; then
-            echo "::error::'$VERSION' is not vX.Y.Z"
-            exit 1
-          fi
-          major=${VERSION#v}
-          major="v${major%%.*}"
-          sha="$(git rev-parse "refs/tags/${VERSION}^{commit}")"
-          git config user.name  "actions-major-tag"
-          git config user.email "actions-major-tag@argyle-labs.local"
-          git tag -f "$major" "$sha"
-          git push -f origin "refs/tags/${major}"
-          echo "${major} -> ${VERSION} (${sha})" >> "$GITHUB_STEP_SUMMARY"
+        run: bash .github/lib/actions-tag.sh move "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
