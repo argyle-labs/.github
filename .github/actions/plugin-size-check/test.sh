@@ -108,6 +108,9 @@ rm "$work/base/orca-plugin-demo-base-x86_64-unknown-linux-gnu"
 : > "$work/summary"
 run fail CRATES=200 BASE_REF=main BASE_DIST_DIR=base
 eq "missing base build falls back to release" "$(grep -c '| 12.00 MiB | 10.00 MiB | +20.0% |' "$work/summary")" "1"
+: > "$work/summary"
+run fail CRATES=200 BASE_REF=main BASE_DIST_DIR=no-such-dir
+eq "absent base dir falls back to release" "$(grep -c '| 12.00 MiB | 10.00 MiB | +20.0% |' "$work/summary")" "1"
 eq "missing base build warns" "$(cd "$work" && env PATH="$work/bin:$PATH" REPO=argyle-labs/demo TARGET=x86_64-unknown-linux-gnu BINS=orca-plugin-demo DIST_DIR=dist SIZE_PCT=10 WARN_PCT=5 CRATE_MAX=15 CRATES=200 BASE_DIST_DIR=base bash "$here/check.sh" 2>&1 | grep -c 'no base build of orca-plugin-demo')" "1"
 cp "$fx/size-budget.toml" "$work/size-budget.toml"
 run pass CRATES=200

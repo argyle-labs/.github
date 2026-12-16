@@ -76,7 +76,7 @@ build_used=false
 for b in ${bins[@]+"${bins[@]}"}; do
   t=""; s=""
   if [ -n "${BASE_DIST_DIR:-}" ]; then
-    f=$(find "$BASE_DIST_DIR" -maxdepth 1 -type f -name "${b}-*-${TARGET}" 2>/dev/null | head -n 1)
+    f=$(find "$BASE_DIST_DIR" -maxdepth 1 -type f -name "${b}-*-${TARGET}" 2>/dev/null | head -n 1 || true)
     if [ -n "$f" ]; then
       build_used=true
       base_sizes+=("$(wc -c < "$f" | tr -d '[:space:]')")
