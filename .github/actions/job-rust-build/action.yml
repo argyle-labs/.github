@@ -64,7 +64,7 @@ inputs:
     required: false
     default: "true"
   size-check:
-    description: 'Run plugin-size-check: release-profile bin size vs the latest release asset, dependency count vs the PR base; one PR comment.'
+    description: 'Run plugin-size-check: release-profile bin size and dependency count vs the PR base commit (its build is cached by commit, toolkit and image; a miss builds it here); one PR comment. A push records its own build as the baseline for PRs based on it.'
     required: false
     default: "true"
   sccache-endpoint:
@@ -227,6 +227,82 @@ runs:
           echo "$bins"
           echo "EOF_BINS"
         } >> "$GITHUB_OUTPUT"
+    - name: Size baseline key
+      id: size-key
+      if: ${{ steps.size-bins.outputs.dist != '' }}
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        TARGET: ${{ steps.size-bins.outputs.target }}
+        TOOLKIT: ${{ steps.toolkit.outputs.versions }}
+        IMAGE: ${{ inputs.image-tag }}
+      run: |
+        set -euo pipefail
+        env_hash=$(printf '%s\n' "$IMAGE" "$TOOLKIT" "$(env | grep '^CARGO_PROFILE_RELEASE_' | sort)" | sha256sum | cut -c1-16)
+        {
+          echo "key=plugin-size-${TARGET}-${BASE_SHA}-${env_hash}"
+          echo "dir=${RUNNER_TEMP:-/tmp}/size-base"
+        } >> "$GITHUB_OUTPUT"
+    - name: Restore size baseline
+      id: size-restore
+      if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' }}
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.size-key.outputs.dir }}
+        key: ${{ steps.size-key.outputs.key }}
+    # Toolkit, profile and environment match the PR build, so the delta is the PR's own.
+    - name: Build size baseline at the PR base
+      if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' && steps.size-restore.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        OPENSSL_NO_VENDOR: "0"
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        BINS: ${{ steps.size-bins.outputs.bins }}
+        TARGET: ${{ steps.size-bins.outputs.target }}
+        DIR: ${{ steps.size-key.outputs.dir }}
+        DROP_CARGO_CONFIG: ${{ inputs.drop-cargo-config }}
+      run: |
+        set -euo pipefail
+        update="$GITHUB_ACTION_PATH/../plugin-toolkit-latest/update.sh"
+        target_dir=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)
+        wt="${RUNNER_TEMP:-/tmp}/size-base-src"
+        git rev-parse -q --verify "${BASE_SHA}^{commit}" >/dev/null || git fetch -q --depth 1 origin "$BASE_SHA"
+        git worktree add -q --detach "$wt" "$BASE_SHA"
+        trap 'git worktree remove --force "$wt" >/dev/null 2>&1 || true' EXIT
+        [ -d ui/dist ] && mkdir -p "$wt/ui" && cp -R ui/dist "$wt/ui/"
+        cd "$wt"
+        if [ "$DROP_CARGO_CONFIG" = true ] && [ -f .cargo/config.toml ]; then
+          awk '/^[[:space:]]*\[[^=]*\][[:space:]]*(#.*)?\r?$/ { skip = ($0 ~ /^[[:space:]]*\[[[:space:]]*["'\'']?patch["'\'']?[[:space:]]*[].]/) } !skip' .cargo/config.toml > .cargo/config.toml.tmp
+          mv .cargo/config.toml.tmp .cargo/config.toml
+        fi
+        /bin/bash "$update"
+        have=$(cargo metadata --no-deps --format-version 1 \
+          | jq -r '.packages[].targets[] | select(.kind | index("bin")) | .name' | sort -u)
+        args=()
+        while IFS= read -r b; do
+          grep -qxF "$b" <<< "$have" && args+=(--bin "$b")
+        done <<< "$BINS"
+        rm -rf "$DIR" && mkdir -p "$DIR"
+        [ "${#args[@]}" -gt 0 ] || { echo "base has none of the PR's bins; no size baseline"; exit 0; }
+        CARGO_TARGET_DIR="$target_dir" cargo build --release --locked "${args[@]}"
+        while IFS= read -r b; do
+          f="$target_dir/release/$b"
+          [ -f "$f" ] && cp "$f" "$DIR/${b}-base-${TARGET}"
+        done <<< "$BINS"
+    - name: Record size baseline
+      if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'push' }}
+      shell: bash
+      env:
+        DIST: ${{ steps.size-bins.outputs.dist }}
+        DIR: ${{ steps.size-key.outputs.dir }}
+      run: rm -rf "$DIR" && cp -R "$DIST" "$DIR"
+    - name: Save size baseline
+      if: ${{ steps.size-key.outputs.key != '' && (github.event_name == 'push' || steps.size-restore.outputs.cache-hit != 'true') }}
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: ${{ steps.size-key.outputs.dir }}
+        key: ${{ steps.size-key.outputs.key }}
     # nextest cannot run doctests. With cargo-llvm-cov's environment and target
     # dir, cargo finds the archive build's crates fresh and only rustdoc compiles.
     - name: Doctests (cargo test --doc)
@@ -256,6 +332,8 @@ runs:
       uses: argyle-labs/.github/.github/actions/plugin-size-check@main
       with:
         base-ref: ${{ github.event.pull_request.base.sha }}
+        base-dist-dir: ${{ github.event_name == 'pull_request' && steps.size-key.outputs.dir || '' }}
+        base-label: ${{ github.event.pull_request.base.ref }}@${{ github.event.pull_request.base.sha }}
         pr-number: ${{ github.event.pull_request.number }}
         dist-dir: ${{ steps.size-bins.outputs.dist }}
         bins: ${{ steps.size-bins.outputs.bins }}

@@ -2,8 +2,8 @@ name: Plugin size check
 description: >
   Gate plugin growth. Counts normal dependencies (`cargo tree -e normal`) and,
   when `dist-dir` holds release binaries, their stripped size; compares both
-  with the latest published release (size from its asset, crates from its tag
-  or `base-ref`), falling back to `[baseline]` in `size-budget.toml`. Fails
+  with the base build in `base-dist-dir` when given, else the latest published
+  release (size from its asset, crates from its tag or `base-ref`), falling back to `[baseline]` in `size-budget.toml`. Fails
   past `size-pct` / `crates` growth or an absolute budget, warns past
   `warn-pct`. `[size-check]` in `size-budget.toml` overrides the thresholds and
   must carry a `reason`. Writes a step summary table and, on a PR, one
@@ -26,6 +26,14 @@ inputs:
     default: ""
   base-ref:
     description: 'Commit to count baseline crates at. Empty = the baseline release tag.'
+    required: false
+    default: ""
+  base-dist-dir:
+    description: 'Directory holding the base build''s binaries (`<bin>-<any>-<target>`); their sizes replace the release asset baseline. Empty = release baseline.'
+    required: false
+    default: ""
+  base-label:
+    description: 'Name of the base build shown in the report.'
     required: false
     default: ""
   pr-number:
@@ -74,6 +82,8 @@ runs:
         BINS: ${{ inputs.bins }}
         DIST_DIR: ${{ inputs.dist-dir }}
         BASE_REF: ${{ inputs.base-ref }}
+        BASE_DIST_DIR: ${{ inputs.base-dist-dir }}
+        BASE_LABEL: ${{ inputs.base-label }}
         PR_NUMBER: ${{ inputs.pr-number }}
         SIZE_PCT: ${{ inputs.size-pct }}
         WARN_PCT: ${{ inputs.warn-pct }}
