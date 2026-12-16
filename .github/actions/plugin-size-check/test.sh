@@ -95,6 +95,15 @@ run pass CRATES=200 RELEASES_FIXTURE="$fx/releases-rc-only.json"
 eq "rc fallback tag" "$(grep -cF "release \`v0.3.0-rc.4\`" "$work/summary")" "1"
 eq "rc fallback row" "$(grep -c '| 10.59 MiB | 10.00 MiB | +5.8% |' "$work/summary")" "1"
 head -c 12582912 /dev/zero > "$work/dist/orca-plugin-demo-v0.3.0-x86_64-unknown-linux-gnu"
+mkdir -p "$work/base"
+head -c 12000000 /dev/zero > "$work/base/orca-plugin-demo-base-x86_64-unknown-linux-gnu"
+: > "$work/summary"; : > "$work/argv"
+run pass CRATES=200 PR_NUMBER= BASE_DIST_DIR=base BASE_LABEL=main@abc
+eq "base build row" "$(grep -c '| 12.00 MiB | 11.44 MiB | +4.8% |' "$work/summary")" "1"
+eq "base build label" "$(grep -cF "build \`main@abc\`" "$work/summary")" "1"
+eq "base build skips releases" "$(grep -c releases "$work/argv" || true)" "0"
+head -c 10485760 /dev/zero > "$work/base/orca-plugin-demo-base-x86_64-unknown-linux-gnu"
+run fail CRATES=200 BASE_REF=main BASE_DIST_DIR=base
 cp "$fx/size-budget.toml" "$work/size-budget.toml"
 run pass CRATES=200
 run fail CRATES=230 BASE_REF=main

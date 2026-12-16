@@ -59,16 +59,26 @@ releases="[]"
 bins=()
 if [ -n "${DIST_DIR:-}" ]; then
   while IFS= read -r b; do [ -n "$b" ] && bins+=("$b"); done <<< "${BINS:-}"
-  if [ "${#bins[@]}" -gt 0 ]; then
+  if [ "${#bins[@]}" -gt 0 ] && [ -z "${BASE_DIST_DIR:-}" ]; then
     releases=$(curl -fsS ${auth[@]+"${auth[@]}"} "$api/repos/$REPO/releases?limit=20" 2>/dev/null || echo "[]")
   fi
 fi
 
+base_kind=release
 channel=$(baseline_channel "${PR_NUMBER:-}" "${BASELINE:-stable}")
 base_tag=""
 base_sizes=()
 for b in ${bins[@]+"${bins[@]}"}; do
   t=""; s=""
+  if [ -n "${BASE_DIST_DIR:-}" ]; then
+    f=$(find "$BASE_DIST_DIR" -maxdepth 1 -type f -name "${b}-*-${TARGET}" 2>/dev/null | head -n 1)
+    if [ -n "$f" ]; then
+      base_tag=${BASE_LABEL:-base}
+      base_kind=build
+      base_sizes+=("$(wc -c < "$f" | tr -d '[:space:]')")
+      continue
+    fi
+  fi
   read -r t s <<< "$(release_baseline "$releases" "$b" "$TARGET" "$channel")" || true
   if [ -z "$s" ] && [ "$channel" = stable ]; then
     read -r t s <<< "$(release_baseline "$releases" "$b" "$TARGET" any)" || true
@@ -128,7 +138,7 @@ fi
 report=$(
   echo "$marker"
   echo "### Plugin size check (${worst})"
-  echo "Baseline: release \`${base_tag:-none}\`, crates at \`${base_src}\`. Fail: +${size_pct}% size, +${crate_max} crates${max_mib:+, ${max_mib} MiB}${max_crates:+, ${max_crates} crates}. Warn: +${warn_pct}%."
+  echo "Baseline: ${base_kind} \`${base_tag:-none}\`, crates at \`${base_src}\`. Fail: +${size_pct}% size, +${crate_max} crates${max_mib:+, ${max_mib} MiB}${max_crates:+, ${max_crates} crates}. Warn: +${warn_pct}%."
   [ "$overridden" = true ] && echo "Override from \`${budget_file}\`: ${reason}"
   echo
   echo "| bin | target | size | baseline | delta | crates | delta | status |"
