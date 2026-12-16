@@ -8,8 +8,10 @@ set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/semver.sh"
 
 RELEASE_MAJOR=${RELEASE_MAJOR:-1}
+[[ $RELEASE_MAJOR =~ ^[0-9]+$ ]] || { echo "::error::RELEASE_MAJOR '$RELEASE_MAJOR' is not a number" >&2; exit 2; }
 
 tag() {
+  if [ -n "${DRY_RUN:-}" ]; then echo "dry-run: git tag $*" >&2; return; fi
   git -c user.name=actions-major-tag -c user.email=actions-major-tag@argyle-labs.local tag "$@"
 }
 
@@ -22,15 +24,15 @@ stable_tags() {
 }
 
 latest_in_major() {
-  stable_tags "$@" | grep "^v${RELEASE_MAJOR}\." | semver_max --stable || true
+  stable_tags "$@" | { grep "^v${RELEASE_MAJOR}\." || true; } | semver_max --stable
 }
 
 move_major() {
-  local version=$1 major sha
+  local version=$1 sha=${2-} major
   semver_valid_tag --stable "$version" || { echo "::error::'$version' is not vX.Y.Z" >&2; return 1; }
   major=${version#v}
   major="v${major%%.*}"
-  sha=$(git rev-parse "refs/tags/${version}^{commit}")
+  [ -n "$sha" ] || sha=$(git rev-parse "refs/tags/${version}^{commit}")
   tag -f "$major" "$sha" >/dev/null
   push -f origin "refs/tags/${major}"
   echo "${major} -> ${version} (${sha})"
@@ -74,7 +76,7 @@ release() {
   tag -a "$version" -m "$version" "$sha"
   push origin "refs/tags/${version}"
   echo "${version} (${sha})"
-  move_major "$version"
+  move_major "$version" "$sha"
 }
 
 case ${1-} in

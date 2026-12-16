@@ -57,12 +57,23 @@ git push -q -f origin "$c3:refs/heads/main"
 is "dry run pushes nothing" "$(DRY_RUN=1 "$tool" release "$c3" 2>&1 >/dev/null | grep -c '^dry-run: git push')" 2
 is "dry run stays off stdout" "$(DRY_RUN=1 "$tool" release "$c3" 2>/dev/null | grep -c dry-run || true)" 0
 is "dry run leaves remote" "$(remote_tag v1.3.11)" ""
-git tag -d v1.3.11 >/dev/null
+is "dry run creates no local tag" "$(git tag -l v1.3.11)" ""
+
+a=$(commit a)
+b=$(commit b)
+release "$a"
+is "non-HEAD A skipped" "$(git tag --points-at "$a")" ""
+release "$b"
+is "B released after skipped A" "$(remote_tag v1.3.11)" "$b"
+is "v1 on B containing A" "$(remote_tag v1)" "$b"
+c3=$b
+
+fails "non-numeric RELEASE_MAJOR rejected" env RELEASE_MAJOR=x "$tool" release "$c3"
 
 git tag v2.0.0 "$c3"; git push -q origin v2.0.0
 c4=$(commit four)
 fails "higher major fails loudly" "$tool" release "$c4"
-is "higher major leaves v1" "$(remote_tag v1)" "$c2"
+is "higher major leaves v1" "$(remote_tag v1)" "$b"
 RELEASE_MAJOR=2 release "$c4"
 is "explicit major releases" "$(remote_tag v2.0.1)" "$c4"
 
