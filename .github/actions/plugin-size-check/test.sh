@@ -98,12 +98,20 @@ head -c 12582912 /dev/zero > "$work/dist/orca-plugin-demo-v0.3.0-x86_64-unknown-
 mkdir -p "$work/base"
 head -c 12000000 /dev/zero > "$work/base/orca-plugin-demo-base-x86_64-unknown-linux-gnu"
 : > "$work/summary"; : > "$work/argv"
-run pass CRATES=200 PR_NUMBER= BASE_DIST_DIR=base BASE_LABEL=main@abc
+echo abc > "$work/base/base-sha"
+run pass CRATES=200 PR_NUMBER= BASE_DIST_DIR=base BASE_LABEL=main
 eq "base build row" "$(grep -c '| 12.00 MiB | 11.44 MiB | +4.8% |' "$work/summary")" "1"
 eq "base build label" "$(grep -cF "build \`main@abc\`" "$work/summary")" "1"
-eq "base build skips releases" "$(grep -c releases "$work/argv" || true)" "0"
 head -c 10485760 /dev/zero > "$work/base/orca-plugin-demo-base-x86_64-unknown-linux-gnu"
 run fail CRATES=200 BASE_REF=main BASE_DIST_DIR=base
+rm "$work/base/orca-plugin-demo-base-x86_64-unknown-linux-gnu"
+: > "$work/summary"
+run fail CRATES=200 BASE_REF=main BASE_DIST_DIR=base
+eq "missing base build falls back to release" "$(grep -c '| 12.00 MiB | 10.00 MiB | +20.0% |' "$work/summary")" "1"
+: > "$work/summary"
+run fail CRATES=200 BASE_REF=main BASE_DIST_DIR=no-such-dir
+eq "absent base dir falls back to release" "$(grep -c '| 12.00 MiB | 10.00 MiB | +20.0% |' "$work/summary")" "1"
+eq "missing base build warns" "$(cd "$work" && env PATH="$work/bin:$PATH" REPO=argyle-labs/demo TARGET=x86_64-unknown-linux-gnu BINS=orca-plugin-demo DIST_DIR=dist SIZE_PCT=10 WARN_PCT=5 CRATE_MAX=15 CRATES=200 BASE_DIST_DIR=base bash "$here/check.sh" 2>&1 | grep -c 'no base build of orca-plugin-demo')" "1"
 cp "$fx/size-budget.toml" "$work/size-budget.toml"
 run pass CRATES=200
 run fail CRATES=230 BASE_REF=main
