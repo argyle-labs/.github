@@ -157,10 +157,14 @@ runs:
         set -euo pipefail
         if command -v sccache >/dev/null 2>&1; then echo "sccache already present"; exit 0; fi
         ver=0.8.2
-        url="https://github.com/mozilla/sccache/releases/download/v${ver}/sccache-v${ver}-x86_64-unknown-linux-musl.tar.gz"
+        case "$(uname -m)" in
+          x86_64|aarch64) asset="sccache-v${ver}-$(uname -m)-unknown-linux-musl" ;;
+          *) echo "::warning::no sccache build for $(uname -m) — building without compiler cache"; exit 0 ;;
+        esac
+        url="https://github.com/mozilla/sccache/releases/download/v${ver}/${asset}.tar.gz"
         if curl -fsSL "$url" -o /tmp/sccache.tgz && tar -xzf /tmp/sccache.tgz -C /tmp; then
-          install -m0755 /tmp/sccache-v${ver}-x86_64-unknown-linux-musl/sccache /usr/local/bin/sccache \
-            2>/dev/null || sudo install -m0755 /tmp/sccache-v${ver}-x86_64-unknown-linux-musl/sccache /usr/local/bin/sccache
+          install -m0755 "/tmp/${asset}/sccache" /usr/local/bin/sccache \
+            2>/dev/null || sudo install -m0755 "/tmp/${asset}/sccache" /usr/local/bin/sccache
           echo "sccache $(sccache --version 2>/dev/null || echo '?') installed"
         else
           echo "::warning::sccache download failed — building without compiler cache"

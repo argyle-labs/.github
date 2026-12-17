@@ -124,13 +124,13 @@ runs:
            && command -v zig >/dev/null && command -v sccache >/dev/null; then
           prebaked=true
         fi
-        # sccache is installed per host below: x86_64-linux tarball, or the
+        # sccache is installed per host below: the x86_64/aarch64 linux-musl tarball, or the
         # macOS binary (Homebrew or the aarch64-apple-darwin tarball).
         local_dir="${SCCACHE_LOCAL_DIR:-}"
         case "$local_dir" in ""|/*) ;; *) echo "::warning title=sccache local dir ignored::SCCACHE_LOCAL_DIR=$SCCACHE_LOCAL_DIR is not an absolute path; using the default cache backend."; local_dir= ;; esac
         use_sccache=false
         if [ -n "$local_dir" ] || { [ -n "$SCCACHE_ACCESS_KEY" ] && [ -n "$SCCACHE_ENDPOINT" ]; }; then
-          case "$ho/$ha" in Linux/x86_64|Darwin/arm64) use_sccache=true ;; esac
+          case "$ho/$ha" in Linux/x86_64|Linux/arm64|Darwin/arm64) use_sccache=true ;; esac
         fi
         # Native darwin on a macOS host builds in a mint-cargo-slot target dir.
         slot=false
@@ -206,7 +206,7 @@ runs:
           echo "$dest" >> "$GITHUB_PATH"; "$dest/sccache" --version
           exit 0
         fi
-        curl -fsSL "https://github.com/mozilla/sccache/releases/download/${ver}/sccache-${ver}-x86_64-unknown-linux-musl.tar.gz" \
+        curl -fsSL "https://github.com/mozilla/sccache/releases/download/${ver}/sccache-${ver}-$(uname -m)-unknown-linux-musl.tar.gz" \
           | tar -xz --strip-components=1 -C /usr/local/bin --wildcards '*/sccache'
         chmod +x /usr/local/bin/sccache
         sccache --version
