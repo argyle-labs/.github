@@ -2,7 +2,9 @@
 # a repo's Cargo.toml; the rust-lints action fails CI when a repo drifts.
 # Levels only ratchet up: warn means orca still has baselined hits, deny means
 # it has none. Plugin CI runs clippy with -D warnings, so warn is zero
-# tolerance there.
+# tolerance there. Only this header is not rendered, so rationale lives here:
+# redundant_pub_crate is allow because it demands the opposite of
+# unreachable_pub, so one of the pair has to be off.
 
 [rust]
 rust_2018_idioms = { level = "warn", priority = -1 }
@@ -47,8 +49,6 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 nursery = { level = "warn", priority = -1 }
 cargo = { level = "warn", priority = -1 }
-# unreachable_pub requires pub(crate) in private modules; this nursery lint
-# demands the opposite, so one of the pair has to be off.
 redundant_pub_crate = "allow"
 large_enum_variant = "warn"
 too_many_arguments = "warn"
