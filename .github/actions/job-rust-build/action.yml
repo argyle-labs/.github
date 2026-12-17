@@ -1,26 +1,21 @@
 name: CI job — rust build
 description: >
-  The whole `build` job: the test binaries of every crate without a `build` and
-  `test` pass for its crate hash (crate-select: changed crates plus their
-  reverse dependents) compiled once, coverage-instrumented unless `coverage`
-  is false, and run in this job (cargo-llvm-cov lcov plus summary), so no
-  binary leaves the runner that built it; with `test-partitions` above 1 only
-  compiled, and each job-rust-test shard compiles and runs its own. Uploads the
-  `crate-selection` artifact naming those crates and the `crate-hashes`
-  artifact the test job selects against; then runs those crates' doctests
-  against the same compiled tree. Skipped when no crate is selected, except that
-  `crate-selection.json` is always written (`[]` when empty). Run in the `ci-rust`
-  container; checks out the repo itself.
+  The whole `build` job, once per crate state: the test binaries of every crate
+  without a pass marker for its crate hash (crate-select: changed crates plus
+  their reverse dependents) compiled once, coverage-instrumented and linted by
+  clippy-driver in the same compile, and run in this job under
+  `cargo llvm-cov nextest` (lcov artifact plus summary); the compile's JSON
+  diagnostics are the `clippy` artifact (`clippy.json`). Then those crates'
+  doctests against the same compiled tree. The crate's marker is recorded only
+  after the build and tests pass. Writes `crate-selection.json` (`[]` when
+  nothing is selected) and uploads it as `crate-selection`. Run in the
+  `ci-rust` container; checks out the repo itself.
 
 inputs:
   image-tag:
     description: 'ci-rust image tag the job runs in; hashed into the source hash.'
     required: false
     default: "1.95.0"
-  workflow-file:
-    description: 'Calling workflow file (repo-root relative); hashed into the source hash.'
-    required: false
-    default: .github/workflows/ci.yml
   ui:
     description: 'The crate embeds ui/dist: hash `ui/` and place the `vite-dist` artifact before compiling (the job `needs:` build-ui).'
     required: false
@@ -53,14 +48,10 @@ inputs:
     description: 'CARGO_PROFILE_{DEV,TEST}_DEBUG. Empty keeps the profile default.'
     required: false
     default: "0"
-  test-partitions:
-    description: 'Shard count n of the test job''s `partition` matrix; the skip then needs every `test-<k>-of-<n>` marker. Empty or 1 needs the single `test` marker.'
+  clippy:
+    description: '`deny` fails on any clippy warning from the compile, `report` only uploads the `clippy` artifact, `off` compiles with plain rustc.'
     required: false
-    default: ""
-  coverage:
-    description: "Coverage-instrument the test binaries ('true' or 'false'); job-rust-test reads it from the `crate-hashes` artifact."
-    required: false
-    default: "true"
+    default: deny
   doctests:
     description: 'Run `cargo test --doc` after the test build, reusing its compiled crates.'
     required: false
@@ -85,7 +76,7 @@ inputs:
 outputs:
   compiled:
     description: "'true' when crates were selected and compiled in this job."
-    value: ${{ steps.test.outcome == 'success' || steps.compile.outcome == 'success' }}
+    value: ${{ steps.test.outcome == 'success' }}
 
 runs:
   using: composite
@@ -95,36 +86,11 @@ runs:
     - name: Use latest released orca-plugin-toolkit
       id: toolkit
       uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
-    - name: Test pass markers
-      id: shards
-      shell: bash
-      env:
-        N: ${{ inputs.test-partitions }}
-        COVERAGE: ${{ inputs.coverage }}
-      run: |
-        case "$COVERAGE" in
-          true) sfx="" ;;
-          false) sfx="-nocov" ;;
-          *) echo "::error title=coverage::'$COVERAGE' is not true or false"; exit 1 ;;
-        esac
-        echo "suffix=$sfx" >> "$GITHUB_OUTPUT"
-        if [ -z "$N" ] || [ "$N" = 1 ]; then
-          echo "in-build=true" >> "$GITHUB_OUTPUT"
-          echo "jobs=test$sfx" >> "$GITHUB_OUTPUT"
-        elif [[ "$N" =~ ^[1-9][0-9]*$ ]]; then
-          echo "jobs=$(for k in $(seq 1 "$N"); do printf 'test-%s-of-%s%s ' "$k" "$N" "$sfx"; done)" >> "$GITHUB_OUTPUT"
-        else
-          echo "::error title=test-partitions::'$N' is not a positive integer"
-          exit 1
-        fi
     - name: Select crates
       id: sel
       uses: argyle-labs/.github/.github/actions/crate-select@main
       with:
-        job: build${{ steps.shards.outputs.suffix }}
-        also-require: ${{ steps.shards.outputs.jobs }}
-        image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }}
-        workflow-file: ${{ inputs.workflow-file }}
+        image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }} features=${{ inputs.features }} debuginfo=${{ inputs.debuginfo }} clippy=${{ inputs.clippy }} doctests=${{ inputs.doctests }} version-env=${{ inputs.version-env }}
         extra-paths: |
           ${{ inputs.extra-paths }}
           ${{ inputs.ui == 'true' && '*: ui' || '' }}
@@ -144,28 +110,6 @@ runs:
         if [ "$ENABLED" = true ] && { [ "$SELECTED" = true ] || [ "$RECORD" = true ]; }; then run=true; fi
         if [ "$run" = true ] && [ "$RECORD" = true ]; then record=true; fi
         { echo "run=$run"; echo "record=$record"; } >> "$GITHUB_OUTPUT"
-    - name: Write crate hashes
-      shell: bash
-      env:
-        HASHES: ${{ steps.sel.outputs.hashes }}
-        COVERAGE: ${{ inputs.coverage }}
-        IN_BUILD: ${{ steps.shards.outputs.in-build == 'true' }}
-        FORCED: ${{ inputs.force == 'true' || github.event.inputs.force == 'true' }}
-      run: |
-        printf '%s\n' "$HASHES" > crate-hashes.json
-        printf '%s\n' "$COVERAGE" > crate-coverage
-        printf '%s\n' "$IN_BUILD" > crate-tested-in-build
-        printf '%s\n' "$FORCED" > crate-build-forced
-    - name: Upload crate hashes artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: crate-hashes
-        path: |
-          crate-hashes.json
-          crate-coverage
-          crate-tested-in-build
-          crate-build-forced
-        retention-days: 1
     - name: Reuse recorded passes
       if: ${{ steps.sel.outputs.selection == '' }}
       shell: bash
@@ -196,39 +140,17 @@ runs:
         v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
         [ -n "$v" ]
         echo "$VAR=${v}-dev+gci" >> "$GITHUB_ENV"
-    - name: Build and test (cargo llvm-cov nextest)
+    - name: Build, lint and test (cargo llvm-cov nextest)
       id: test
-      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build == 'true' }}
+      if: ${{ steps.sel.outputs.selection != '' }}
       uses: argyle-labs/.github/.github/actions/cargo-test@main
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         archive: 'false'
         args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
         nextest-args: --no-fail-fast --no-tests=pass
-        coverage: ${{ inputs.coverage }}
+        clippy: ${{ inputs.clippy }}
         doctests: 'false'
-    - name: Fetch UI build for the test compile
-      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build != 'true' && inputs.ui == 'true' }}
-      uses: argyle-labs/.github/.github/actions/fetch-artifacts@main
-      with:
-        artifacts: vite-dist:ui/dist
-    - name: Compile test binaries into sccache for the test shards (cargo test --no-run)
-      id: compile
-      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build != 'true' }}
-      shell: bash
-      env:
-        ARGS: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
-        COVERAGE: ${{ inputs.coverage }}
-      run: |
-        export t0=$SECONDS; trap 'echo "build|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
-        read -ra args <<< "$ARGS"
-        if [ "$COVERAGE" = true ]; then
-          target=$(cargo metadata --locked --format-version 1 --no-deps | jq -r .target_directory)
-          cov_env=$(cargo llvm-cov show-env --export-prefix)
-          eval "$cov_env"
-          export CARGO_TARGET_DIR="$target/llvm-cov-target"
-        fi
-        cargo test --locked ${args[@]+"${args[@]}"} --no-run
     - name: Write crate selection
       shell: bash
       env:
@@ -395,7 +317,6 @@ runs:
       shell: bash
       env:
         ARGS: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
-        COVERAGE: ${{ inputs.coverage }}
       run: |
         export t0=$SECONDS; trap 'echo "doctest|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
         read -ra args <<< "$ARGS"
@@ -404,13 +325,11 @@ runs:
           echo "::notice::No doc-comment code blocks in the selected library targets; skipping doctests" | tee -a "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
-        if [ "$COVERAGE" = true ]; then
-          target=$(cargo metadata --locked --format-version 1 --no-deps | jq -r .target_directory)
-          cov_env=$(cargo llvm-cov show-env --export-prefix)
-          eval "$cov_env"
-          export CARGO_TARGET_DIR="$target/llvm-cov-target"
-          export LLVM_PROFILE_FILE="${RUNNER_TEMP:-/tmp}/doctest-%p-%m.profraw"
-        fi
+        target=$(cargo metadata --locked --format-version 1 --no-deps | jq -r .target_directory)
+        cov_env=$(cargo llvm-cov show-env --export-prefix)
+        eval "$cov_env"
+        export CARGO_TARGET_DIR="$target/llvm-cov-target"
+        export LLVM_PROFILE_FILE="${RUNNER_TEMP:-/tmp}/doctest-%p-%m.profraw"
         cargo test --locked ${args[@]+"${args[@]}"} --doc
     - name: Plugin size check
       if: ${{ steps.size.outputs.run == 'true' }}
@@ -428,18 +347,6 @@ runs:
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
       with:
         mode: record-batch
-        job: build${{ steps.shards.outputs.suffix }}
-        hashes: ${{ steps.sel.outputs.hashes }}
-        crates: ${{ steps.sel.outputs.missing }}
-        endpoint: ${{ inputs.sccache-endpoint }}
-        access-key: ${{ inputs.sccache-access-key }}
-        secret-key: ${{ inputs.sccache-secret-key }}
-    - name: Record test pass
-      if: ${{ success() && steps.sel.outputs.selection != '' && steps.shards.outputs.in-build == 'true' }}
-      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
-      with:
-        mode: record-batch
-        job: test${{ steps.shards.outputs.suffix }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}

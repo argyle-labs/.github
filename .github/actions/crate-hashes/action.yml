@@ -2,16 +2,18 @@ name: Crate hashes
 description: >
   Per-crate input hash for a Cargo workspace: each member's tracked files
   (`git ls-files -s` blob ids), the own-file hashes of every workspace crate it
-  depends on (normal, dev and build, transitively), and the workspace-wide
-  inputs (Cargo.lock, root Cargo.toml, rust-toolchain*, .cargo/config.toml,
-  the calling workflow file, this repo's actions and workflows, image tag,
-  `rustc -vV`). Pin every argyle-labs/.github action to the same ref: nested
-  actions are pulled `@main`. The closure is resolved
-  with all features enabled. Feeds ci-pass-cache's batch modes.
+  depends on (normal, dev and build, transitively), and the inputs that change
+  compiled output or the test environment: the image tag, `rustc -vV`,
+  Cargo.lock, the root Cargo.toml `[workspace.dependencies]`,
+  `[workspace.lints]`, `[workspace.package]`, `[profile.*]` and `[patch.*]`
+  tables, `.cargo/config.toml`, and the flag-bearing actions (rust-setup,
+  sccache-guard/guard.sh, cargo-test, cargo-llvm-cov). Workflow-only edits
+  leave every hash unchanged. The closure is resolved with all features
+  enabled. Feeds ci-pass-cache's batch modes.
 
 inputs:
   image:
-    description: 'CI image reference (e.g. `ci-rust:1.95.0`); a toolchain bump changes every hash.'
+    description: 'CI image reference plus any caller compile flags (e.g. `ci-rust:1.95.0 features=--all-features`); a change alters every hash.'
     required: false
     default: ""
   extra-paths:
@@ -20,13 +22,6 @@ inputs:
       crate's own files (so its dependents inherit them). `*: path` applies to
       every crate. Literal include_str!/include_bytes!/#[folder] targets outside
       a crate are added automatically.
-    required: false
-    default: ""
-  workflow-file:
-    description: >
-      Calling workflow path relative to the repo root (not working-directory),
-      e.g. `.github/workflows/ci.yml`. Falls back to GITHUB_WORKFLOW_REF when
-      empty.
     required: false
     default: ""
   working-directory:
@@ -48,7 +43,6 @@ runs:
       env:
         IMAGE: ${{ inputs.image }}
         EXTRA_PATHS: ${{ inputs.extra-paths }}
-        WORKFLOW_FILE: ${{ inputs.workflow-file }}
         CARGO_HTTP_MULTIPLEXING: "false"
         CARGO_NET_RETRY: "10"
         CARGO_HTTP_TIMEOUT: "60"

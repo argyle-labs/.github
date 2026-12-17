@@ -1,84 +1,10 @@
 name: CI job — rust coverage
 description: >
-  The `test` job: job-rust-test, whose tests run under cargo-llvm-cov when the
-  build's `coverage` is on. Use in place of job-rust-test, not beside it. The
-  job `needs: build`.
-
-inputs:
-  image-tag:
-    description: 'ci-rust image tag the job runs in; hashed into the source hash.'
-    required: false
-    default: "1.95.0"
-  workflow-file:
-    description: 'Calling workflow file (repo-root relative); hashed into the source hash.'
-    required: false
-    default: .github/workflows/ci.yml
-  ui:
-    description: 'The crate embeds ui/dist: hash `ui/` and place the `vite-dist` artifact, matching job-rust-build.'
-    required: false
-    default: "false"
-  partition:
-    description: 'nextest shard `<k>/<n>` for a matrix of n test jobs; each shard keeps its own `test-<k>-of-<n>` pass marker and `lcov-<k>-of-<n>` artifact. job-rust-build''s `test-partitions` must be n.'
-    required: false
-    default: ""
-  extra-paths:
-    description: 'crate-hashes `extra-paths`; must match job-rust-build''s.'
-    required: false
-    default: ""
-  features:
-    description: 'Cargo feature arguments; must match job-rust-build''s.'
-    required: false
-    default: "--all-features"
-  version-env:
-    description: 'job-rust-build `version-env`; must match it.'
-    required: false
-    default: ""
-  force:
-    description: '`true` tests every crate regardless of recorded passes (also set by a `force` workflow_dispatch input).'
-    required: false
-    default: "false"
-  build-jobs:
-    description: 'CARGO_BUILD_JOBS. Empty keeps cargo''s default parallelism.'
-    required: false
-    default: ""
-  debuginfo:
-    description: 'CARGO_PROFILE_{DEV,TEST}_DEBUG. Empty keeps the profile default.'
-    required: false
-    default: "0"
-  drop-cargo-config:
-    description: 'rust-setup `drop-cargo-config`.'
-    required: false
-    default: "true"
-  sccache-endpoint:
-    description: 'S3 cache host:port for sccache and the pass cache (pass `vars.SCCACHE_ENDPOINT`).'
-    required: false
-    default: ""
-  sccache-access-key:
-    description: 'S3 cache access key (pass `secrets.SCCACHE_S3_ACCESS_KEY`); composites cannot read secrets.'
-    required: false
-    default: ""
-  sccache-secret-key:
-    description: 'S3 cache secret key (pass `secrets.SCCACHE_S3_SECRET_KEY`).'
-    required: false
-    default: ""
+  job-rust-test: job-rust-build instruments coverage on every run and uploads
+  the `lcov` artifact, so this job only reports that. Takes no inputs.
 
 runs:
   using: composite
   steps:
     - name: Test
       uses: argyle-labs/.github/.github/actions/job-rust-test@main
-      with:
-        image-tag: ${{ inputs.image-tag }}
-        workflow-file: ${{ inputs.workflow-file }}
-        ui: ${{ inputs.ui }}
-        partition: ${{ inputs.partition }}
-        extra-paths: ${{ inputs.extra-paths }}
-        features: ${{ inputs.features }}
-        version-env: ${{ inputs.version-env }}
-        force: ${{ inputs.force }}
-        build-jobs: ${{ inputs.build-jobs }}
-        debuginfo: ${{ inputs.debuginfo }}
-        drop-cargo-config: ${{ inputs.drop-cargo-config }}
-        sccache-endpoint: ${{ inputs.sccache-endpoint }}
-        sccache-access-key: ${{ inputs.sccache-access-key }}
-        sccache-secret-key: ${{ inputs.sccache-secret-key }}

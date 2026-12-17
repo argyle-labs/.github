@@ -6,15 +6,17 @@ description: >
   backend error is a miss with a warning, never a false hit. `record` writes
   the marker (body = commit sha); call it only after the job succeeded.
   `check-batch` / `record-batch` do the same per crate, at
-  s3://<bucket>/ci-pass/<repo>/<job>/crate/<name>/<hash>, from crate-hashes.
+  s3://<bucket>/ci-pass/<repo>/crate/<name>/<hash>, from crate-hashes: one
+  marker per crate state, recorded only after its build and tests passed.
 
 inputs:
   mode:
     description: '`check`, `record`, `check-batch` or `record-batch`.'
     required: true
   job:
-    description: 'Job kind the marker belongs to (e.g. `build`, `test`).'
-    required: true
+    description: 'check/record: job kind the marker belongs to (e.g. `lint`). Unused by the batch modes.'
+    required: false
+    default: ""
   hash:
     description: 'check/record: output of source-hash.'
     required: false
@@ -131,10 +133,8 @@ runs:
       shell: bash
       env:
         MODE: ${{ inputs.mode }}
-        JOB: ${{ inputs.job }}
         HASHES: ${{ inputs.hashes }}
         CRATES: ${{ inputs.crates }}
-        ALSO: ${{ inputs.also-require }}
         FORCE: ${{ inputs.force }}
         ENDPOINT: ${{ inputs.endpoint }}
         BUCKET: ${{ inputs.bucket }}

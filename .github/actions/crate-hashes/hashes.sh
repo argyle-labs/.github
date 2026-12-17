@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Prints a JSON map crate -> sha256 of every input that can change that crate's
-# build or test result. Run from the workspace root. Env: IMAGE (CI image tag),
-# WORKFLOW_FILE (calling workflow path; GITHUB_WORKFLOW_REF when empty),
-# EXTRA_PATHS (lines of `crate: path [path...]`; `*` applies to every crate).
-# Literal include!/include_str!/include_bytes!/include_dir!/sqlx::migrate!/
-# #[folder] targets outside a crate are added to it automatically. Any
-# unresolvable input (workflow file, path, crate, include) fails the run rather
-# than hashing less.
 set -euo pipefail
 
 meta=$(cargo metadata --format-version 1 --no-deps)
@@ -38,22 +30,11 @@ closure=$(jq -c '
     $g | with_entries(.value = (reach(.value) - [.key]))' <<< "$meta")
 
 
-workflow=${WORKFLOW_FILE:-}
-# GITHUB_WORKFLOW_REF is `owner/repo/<path>@<ref>`, <path> relative to the repo
-# root.
-if [ -z "$workflow" ] && [ -n "${GITHUB_WORKFLOW_REF:-}" ]; then
-  workflow=${GITHUB_WORKFLOW_REF#"${GITHUB_REPOSITORY:-}/"}
-  workflow=${workflow%%@*}
-fi
-workflow_blob=""
-[ -z "$workflow" ] || workflow_blob=$(git ls-files -s -- ":(top)$workflow")
-if [ -z "$workflow_blob" ]; then
-  echo "::error title=crate-hashes::calling workflow file '$workflow' not tracked (workflow-file / GITHUB_WORKFLOW_REF)" >&2
+flag_files=(rust-setup/action.yml sccache-guard/guard.sh cargo-test/action.yml cargo-llvm-cov/action.yml)
+flags=$(cd "$(dirname "$0")/.." && sha256sum "${flag_files[@]}") || {
+  echo "::error title=crate-hashes::a flag-bearing action file is missing: ${flag_files[*]}" >&2
   exit 1
-fi
-
-# This repo's actions and workflows, as checked out for this action.
-actions=$(cd "$(dirname "$0")/../.." && find actions workflows -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
 
 declare -A extra
 extra_all=()
@@ -251,13 +232,19 @@ while IFS= read -r file; do
   done < <(grep -nE "$embed_macro_re|#\\[folder" <<< "$stripped" || true)
 done < <(git grep -lE "(^|[^A-Za-z0-9_])${embed_macro_re#\\b}|#\\[folder" -- '*.rs' || true)
 
+workspace_manifest() {
+  [ -f Cargo.toml ] || return 0
+  awk '
+    /^[[:space:]]*\[/ { keep = ($0 ~ /^[[:space:]]*\[(workspace\.(dependencies|lints|package)|profile|patch)([].]|$)/) }
+    keep' Cargo.toml
+}
 common=$(
   {
     echo "image=${IMAGE:-}"
-    echo "workflow=$workflow_blob"
-    echo "actions=$actions"
     rustc -vV 2>/dev/null || true
-    git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml
+    git ls-files -s -- Cargo.lock .cargo/config.toml
+    workspace_manifest
+    echo "$flags"
   } | sha256sum | cut -d' ' -f1
 )
 

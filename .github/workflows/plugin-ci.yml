@@ -279,21 +279,12 @@ jobs:
           export t0=$SECONDS; trap 'echo "fetch|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
           cargo fetch --locked
 
-      # Clippy first: check mode is the cheaper build, so lint failures report
-      # sooner. The two phases share only build scripts and proc-macros (library
-      # deps are checked for clippy and compiled for test either way), so the
-      # order does not change total compile work. Same --workspace/--all-features
-      # keeps those shared units identical. Test still runs if clippy fails.
-      - name: Clippy
-        run: |
-          export t0=$SECONDS; trap 'echo "clippy|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
-          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-
-      - name: Test
-        if: ${{ !cancelled() }}
-        run: |
-          export t0=$SECONDS; trap 'echo "test|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
-          cargo test --locked --workspace --all-features
+      - name: Build, lint and test once (clippy-driver, cargo llvm-cov nextest)
+        uses: argyle-labs/.github/.github/actions/cargo-test@main
+        with:
+          archive: 'false'
+          args: --workspace --all-features
+          clippy: deny
 
       - name: Timings + sccache summary
         if: ${{ !cancelled() }}

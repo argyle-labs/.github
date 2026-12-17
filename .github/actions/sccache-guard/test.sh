@@ -109,7 +109,9 @@ mkdir -p "$work/wbin" "$work/tgt"
 cat > "$work/wbin/sccache" <<'T'
 #!/bin/bash
 [ "${1:-}" = --stop-server ] && exit 0
+[ "${1:-}" = --show-stats ] && { echo "stats-shown"; exit 0; }
 echo cached >> "$WORK/sccache-calls"
+[ "${HANG:-}" = silent ] && exit 2
 [ "${HANG:-}" = 2 ] && sleep 3
 [ "${HANG:-}" = 3 ] && { trap '' TERM; sleep 30; }
 [ "${HANG:-}" = 4 ] && exec sleep 30
@@ -204,5 +206,11 @@ check "missing ps -o warns once, to the log and the summary" "$r"
 mkdir -p "$work/rt8/sccache-wrap.lock" && touch -t 203001010000 "$work/rt8/sccache-wrap.lock"
 wrun "$work/rt8" SCCACHE_WRAP_BEAT=1 bash "$wrap" rustc -e "$burn" "$work/tgt" 2>/dev/null
 if [ ! -e "$work/rt8/sccache-wrap.alive" ]; then r=0; else r=1; fi; check "held lock suppresses the heartbeat" "$r"
+
+mkdir -p "$work/rt15" && echo 'server-log-tail' > "$work/rt15/err.log"
+err=$(wrun "$work/rt15" HANG=silent SCCACHE_ERROR_LOG="$work/rt15/err.log" bash "$wrap" fakerustc 2>&1 >/dev/null)
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(lines "$work/runs")" = 1 ] && [[ "$err" == *stats-shown* ]] && [[ "$err" == *server-log-tail* ]]; then r=0; else r=1; fi
+check "silent sccache failure logs stats and the server log, then retries with plain rustc" "$r"
 
 exit "$fail"

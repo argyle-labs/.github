@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script="$(cd "$(dirname "$0")" && pwd)/hashes.sh"
+shared_src="$(cd "$(dirname "$0")/../.." && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cd "$work"
+mkdir "$work/shared-actions"
+cp -R "$shared_src/actions" "$shared_src/workflows" "$work/shared-actions/"
+shared="$work/shared-actions"
+script="$shared/actions/crate-hashes/hashes.sh"
+mkdir "$work/repo"
+cd "$work/repo"
 git init -q
 git config user.email t@t
 git config user.name t
@@ -32,7 +37,7 @@ git add -A
 cargo generate-lockfile -q --offline
 git add -A
 
-run() { WORKFLOW_FILE=.github/workflows/ci.yml bash "$script"; }
+run() { bash "$script"; }
 fail=0
 check() {
   local crate=$1 file=$2 before after
@@ -119,4 +124,43 @@ if [ $(($(date +%s) - t0)) -ge 5 ]; then
   echo "FAIL: unclosed embed took $(($(date +%s) - t0))s" >&2
   fail=1
 fi
+same_all() {
+  local label=$1 before=$2 after
+  after=$(run)
+  if [ "$before" = "$after" ]; then
+    echo "ok: $label leaves every hash unchanged"
+  else
+    echo "FAIL: $label changed a hash" >&2
+    fail=1
+  fi
+}
+changes_all() {
+  local label=$1 before=$2 after
+  after=$(run)
+  if [ "$(jq -n --argjson a "$before" --argjson b "$after" '[$a | keys[] | select($a[.] == $b[.])] | length')" -eq 0 ]; then
+    echo "ok: $label changes every hash"
+  else
+    echo "FAIL: $label left a hash unchanged" >&2
+    fail=1
+  fi
+}
+printf '%s\n' 'const Z: u8 = 0;' > d/src/lib.rs
+git add -A
+base=$(run)
+echo '# edited' >> .github/workflows/ci.yml
+git add -A
+same_all 'caller workflow edit' "$base"
+echo '# edited' >> "$shared/workflows/self-ci.yml"
+echo '# edited' >> "$shared/actions/job-rust-build/action.yml"
+echo '# edited' >> "$shared/actions/ci-pass-cache/batch.sh"
+same_all 'shared workflow and non-flag action edit' "$base"
+for f in rust-setup/action.yml sccache-guard/guard.sh cargo-test/action.yml cargo-llvm-cov/action.yml; do
+  cp "$shared/actions/$f" "$work/flag.bak"
+  echo '# edited' >> "$shared/actions/$f"
+  changes_all "flag edit in $f" "$base"
+  cp "$work/flag.bak" "$shared/actions/$f"
+done
+printf '[profile.dev]\nopt-level = 1\n' >> Cargo.toml
+git add -A
+changes_all 'root [profile] edit' "$base"
 exit "$fail"

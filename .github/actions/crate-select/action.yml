@@ -1,26 +1,16 @@
 name: Crate select
 description: >
-  The crates a job must run: crate-hashes, then ci-pass-cache check-batch.
+  The crates without a build-and-test pass for their crate hash: crate-hashes,
+  then ci-pass-cache check-batch.
   Each crate's hash folds in its workspace dependency closure, so a changed
   crate selects itself and every reverse dependent. A cache backend failure or
   `force` selects every crate.
 
 inputs:
-  job:
-    description: 'Pass marker job kind (e.g. `build`, `test`, `lint-enforce`).'
-    required: true
-  also-require:
-    description: 'Other job kinds (space-separated) whose markers must ALSO exist for a crate to be skipped.'
-    required: false
-    default: ""
   image:
     description: 'CI image reference (e.g. `ci-rust:1.95.0`).'
     required: false
     default: ""
-  workflow-file:
-    description: 'Calling workflow file (repo-root relative).'
-    required: false
-    default: .github/workflows/ci.yml
   extra-paths:
     description: 'crate-hashes `extra-paths`: lines of `crate: path [path...]`, `*` for every crate.'
     required: false
@@ -69,15 +59,12 @@ runs:
       uses: argyle-labs/.github/.github/actions/crate-hashes@main
       with:
         image: ${{ inputs.image }}
-        workflow-file: ${{ inputs.workflow-file }}
         extra-paths: ${{ inputs.extra-paths }}
     - name: Check pass cache
       id: pass
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
       with:
         mode: check-batch
-        job: ${{ inputs.job }}
-        also-require: ${{ inputs.also-require }}
         hashes: ${{ inputs.hashes || steps.src.outputs.hashes }}
         force: ${{ inputs.force }}
         endpoint: ${{ inputs.endpoint }}

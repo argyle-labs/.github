@@ -167,6 +167,15 @@ if [ -e "$buf.killed" ] && { [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; }; then
   if ! kill -0 "$stopper" 2>/dev/null; then wait "$stopper" 2>/dev/null; stopper=''; fi
   exec "$@"
 fi
+if [ "$rc" -ne 0 ] && [ ! -s "$buf" ] && [ ! -s "$buf.err" ]; then
+  rm -f "$buf" "$buf.err" "$buf.killed"
+  {
+    echo "warning: sccache exited $rc with no rustc output; retrying once with plain rustc"
+    sccache --show-stats </dev/null 2>&1 || true
+    if [ -n "${SCCACHE_ERROR_LOG:-}" ]; then tail -n 40 "$SCCACHE_ERROR_LOG" 2>/dev/null || true; fi
+  } >&2
+  exec "$@"
+fi
 cat "$buf"
 cat "$buf.err" >&2
 rm -f "$buf" "$buf.err" "$buf.killed"

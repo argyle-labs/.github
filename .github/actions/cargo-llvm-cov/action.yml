@@ -31,6 +31,10 @@ inputs:
     description: 'Appended to the `lcov` artifact name; must be unique per call when a repo runs tests more than once per run.'
     required: false
     default: ""
+  diagnostics:
+    description: 'With `archive` false, file the compile''s JSON `compiler-message` lines are written to (cargo `--message-format json`); empty keeps human output.'
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -43,14 +47,25 @@ runs:
         PARTITION: ${{ inputs.partition }}
         ARCHIVE: ${{ inputs.archive }}
         ARGS: ${{ inputs.args }}
+        DIAGNOSTICS: ${{ inputs.diagnostics }}
       run: |
         export t0=$SECONDS; trap 'echo "test|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
         read -ra nextest_args <<< "$NEXTEST_ARGS"
         [ -z "$PARTITION" ] || nextest_args+=(--partition "hash:$PARTITION")
         if [ "$ARCHIVE" != true ]; then
           read -ra args <<< "$ARGS"
-          cargo llvm-cov nextest --no-report --locked ${args[@]+"${args[@]}"} ${nextest_args[@]+"${nextest_args[@]}"}
-          exit
+          if [ -z "$DIAGNOSTICS" ]; then
+            cargo llvm-cov nextest --no-report --locked ${args[@]+"${args[@]}"} ${nextest_args[@]+"${nextest_args[@]}"}
+            exit
+          fi
+          rc=0
+          cargo llvm-cov nextest --no-report --locked ${args[@]+"${args[@]}"} ${nextest_args[@]+"${nextest_args[@]}"} \
+            --cargo-message-format json-diagnostic-rendered-ansi > "$DIAGNOSTICS.raw" || rc=$?
+          jq -cR 'fromjson? | select(type == "object" and .reason == "compiler-message")' "$DIAGNOSTICS.raw" > "$DIAGNOSTICS"
+          jq -r '.message.rendered // empty' "$DIAGNOSTICS"
+          grep -v '^{' "$DIAGNOSTICS.raw" || true
+          rm -f "$DIAGNOSTICS.raw"
+          exit "$rc"
         fi
         mkdir -p "${CARGO_TARGET_DIR:-target}/llvm-cov-target"
         cargo llvm-cov nextest --no-report ${nextest_args[@]+"${nextest_args[@]}"} --archive-file nextest-archive.tar.zst --workspace-remap .

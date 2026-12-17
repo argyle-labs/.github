@@ -112,6 +112,8 @@ runs:
         fi
         echo "prebaked=$prebaked" >> "$GITHUB_OUTPUT"
         echo "prebaked toolchain: $prebaked"
+        echo "nproc: $(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo unknown)"
+        free -m 2>/dev/null || true
 
     # `dtolnay/rust-toolchain` bootstraps rustup via a single no-retry
     # rustup-init download; the runner's egress to static.rust-lang.org

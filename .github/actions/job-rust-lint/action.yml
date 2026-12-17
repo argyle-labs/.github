@@ -1,11 +1,10 @@
 name: CI job — rust lint
 description: >
-  The whole `lint` job. Always: repo `scripts`, actionlint and the plugin deps policy. For crates
-  without a lint pass for their crate hash (crate-select: changed crates plus
-  their reverse dependents): fmt, clippy on just those crates, the cargo-hakari
+  The whole `lint` job, once per source state (source-hash over the tracked
+  tree, the calling workflow and this action; marker `lint-<lock-check>`):
+  repo `scripts`, actionlint, the plugin deps policy, fmt, the cargo-hakari
   workspace-hack check, `cargo-checks`, publishable-crate packaging and
-  Cargo.lock drift. Runs beside `build` (clippy's check build cannot reuse the
-  archive).
+  Cargo.lock drift. Clippy runs in job-rust-build's compile, not here.
 
 inputs:
   image-tag:
@@ -17,19 +16,11 @@ inputs:
     required: false
     default: .github/workflows/ci.yml
   ui:
-    description: 'The crate embeds ui/dist: place the `vite-dist` artifact before clippy (the job `needs:` build-ui).'
+    description: 'The crate embeds ui/dist: place the `vite-dist` artifact before `cargo-checks` (the job `needs:` build-ui).'
     required: false
     default: "false"
-  extra-paths:
-    description: 'crate-hashes `extra-paths`: lines of `crate: path [path...]` hashed as that crate''s own files, `*` for every crate. Root rustfmt/clippy configs are added automatically.'
-    required: false
-    default: ""
-  features:
-    description: 'Cargo feature arguments appended to the clippy package selection.'
-    required: false
-    default: "--all-features"
   force:
-    description: '`true` lints every crate regardless of recorded passes (also set by a `force` workflow_dispatch input).'
+    description: '`true` lints regardless of a recorded pass (also set by a `force` workflow_dispatch input).'
     required: false
     default: "false"
   scripts:
@@ -37,7 +28,7 @@ inputs:
     required: false
     default: ""
   cargo-checks:
-    description: 'Extra cargo invocations run when any crate is selected, one per line, without the leading `cargo` (e.g. `check -p foo --no-default-features`).'
+    description: 'Extra cargo invocations, one per line, without the leading `cargo` (e.g. `check -p foo --no-default-features`).'
     required: false
     default: ""
   package-publishable:
@@ -76,18 +67,6 @@ inputs:
     description: 'S3 cache secret key (pass `secrets.SCCACHE_S3_SECRET_KEY`).'
     required: false
     default: ""
-  target-cache:
-    description: 'Host-mounted cache root for a persistent incremental clippy target dir (see cargo-target-cache); a no-op when not mounted.'
-    required: false
-    default: /ci-target-cache
-  leg:
-    description: 'Run one half of the job, for a 2-leg `matrix: leg: [clippy, checks]`: `clippy` is everything except `cargo-checks`; `checks` is `cargo-checks` alone. Empty runs both in one job. Each leg records its own pass marker and target-cache dir.'
-    required: false
-    default: ""
-  clippy:
-    description: "Run `cargo clippy` with `-D warnings` on the selected crates ('true' or 'false')."
-    required: false
-    default: "true"
   lock-check:
     description: 'Cargo.lock drift gate: `enforce` fails the job, `warn` annotates only.'
     required: false
@@ -96,32 +75,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Validate leg
-      shell: bash
-      env:
-        LEG: ${{ inputs.leg }}
-        CHECKS: ${{ inputs.cargo-checks }}
-        CLIPPY: ${{ inputs.clippy }}
-      run: |
-        case "$CLIPPY" in
-          true|false) ;;
-          *) echo "::error title=clippy::'$CLIPPY' is not true or false"; exit 1 ;;
-        esac
-        case "$LEG" in
-          ''|clippy|checks) ;;
-          *) echo "::error title=leg::'$LEG' is not empty, clippy or checks"; exit 1 ;;
-        esac
-        if [ "$LEG" = checks ] && [ -z "${CHECKS//[[:space:]]/}" ]; then
-          echo "::error title=leg::leg 'checks' needs non-empty cargo-checks"
-          exit 1
-        fi
     - name: Checkout
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
     - name: Use latest released orca-plugin-toolkit
       id: toolkit
       uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
     - name: Repo scripts
-      if: ${{ inputs.scripts != '' && inputs.leg != 'checks' }}
+      if: ${{ inputs.scripts != '' }}
       shell: bash
       env:
         SCRIPTS: ${{ inputs.scripts }}
@@ -134,43 +94,43 @@ runs:
           echo "::endgroup::"
         done <<< "$SCRIPTS"
     - name: actionlint
-      if: ${{ !cancelled() && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/actionlint@main
     - name: Plugin deps policy
-      if: ${{ !cancelled() && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() }}
       uses: argyle-labs/.github/.github/actions/plugin-deps-policy@main
       with:
         allow: ${{ inputs.deps-policy-allow }}
-    - name: Lint configs
-      id: cfg
+    - name: Source hash
+      id: src
       if: ${{ !cancelled() }}
-      shell: bash
-      run: |
-        files=$(git ls-files -- rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml | tr '\n' ' ')
-        echo "extra=${files:+*: $files}" >> "$GITHUB_OUTPUT"
-    - name: Select crates
-      id: sel
-      if: ${{ !cancelled() }}
-      uses: argyle-labs/.github/.github/actions/crate-select@main
+      uses: argyle-labs/.github/.github/actions/source-hash@main
       with:
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && inputs.leg != 'checks' && '-noclippy' || '' }}
+        actions: job-rust-lint
         image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }}
         workflow-file: ${{ inputs.workflow-file }}
-        extra-paths: |
-          ${{ inputs.extra-paths }}
-          ${{ steps.cfg.outputs.extra }}
-          ${{ inputs.ui == 'true' && '*: ui' || '' }}
+        paths: .
+    - name: Check pass cache
+      id: pass
+      if: ${{ !cancelled() }}
+      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
+      with:
+        mode: check
+        job: lint-${{ inputs.lock-check }}
+        hash: ${{ steps.src.outputs.hash }}
         force: ${{ (inputs.force == 'true' || github.event.inputs.force == 'true') && 'true' || 'false' }}
         endpoint: ${{ inputs.sccache-endpoint }}
         access-key: ${{ inputs.sccache-access-key }}
         secret-key: ${{ inputs.sccache-secret-key }}
-    - name: Reuse recorded passes
-      if: ${{ !cancelled() && steps.sel.outcome == 'success' && steps.sel.outputs.selection == '' }}
+    - name: Reuse unchanged pass
+      if: ${{ !cancelled() && steps.pass.outputs.hit == 'true' }}
       shell: bash
-      run: echo "Unchanged — reusing lint pass for every crate" | tee -a "$GITHUB_STEP_SUMMARY"
+      env:
+        PASS_SHA: ${{ steps.pass.outputs.sha }}
+      run: echo "Unchanged source — reusing lint pass from ${PASS_SHA:-unknown}" | tee -a "$GITHUB_STEP_SUMMARY"
     - name: Set up Rust (toolchain, sccache)
       id: setup
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' }}
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:
         drop-cargo-config: ${{ inputs.drop-cargo-config }}
@@ -181,32 +141,23 @@ runs:
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
         sccache-secret-key: ${{ inputs.sccache-secret-key }}
-        # CI-only: link the image's system OpenSSL instead of compiling
-        # openssl-src; release builds keep vendoring it.
         env: |
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
-    - name: Persistent target dir
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' }}
-      uses: argyle-labs/.github/.github/actions/cargo-target-cache@main
-      with:
-        root: ${{ inputs.target-cache }}
-        suffix: ${{ inputs.leg && format('-lint-{0}', inputs.leg) || '' }}
     - name: Format (cargo fmt)
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' && steps.setup.outcome == 'success' }}
       uses: argyle-labs/.github/.github/actions/cargo-fmt@main
-    - name: Clippy
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' && inputs.clippy == 'true' }}
-      uses: argyle-labs/.github/.github/actions/cargo-clippy@main
-      with:
-        artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
-        args: ${{ steps.sel.outputs.packages }} --all-targets ${{ inputs.features }}
     - name: Workspace-hack (cargo hakari)
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' && steps.setup.outcome == 'success' }}
       uses: argyle-labs/.github/.github/actions/cargo-hakari-check@main
+    - name: Fetch UI build for cargo checks
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' && steps.setup.outcome == 'success' && inputs.cargo-checks != '' && inputs.ui == 'true' }}
+      uses: argyle-labs/.github/.github/actions/fetch-artifacts@main
+      with:
+        artifacts: vite-dist:ui/dist
     - name: Extra cargo checks
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.cargo-checks != '' && inputs.leg != 'clippy' }}
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' && steps.setup.outcome == 'success' && inputs.cargo-checks != '' }}
       shell: bash
       env:
         CHECKS: ${{ inputs.cargo-checks }}
@@ -219,10 +170,8 @@ runs:
           cargo "${args[@]}"
           echo "::endgroup::"
         done <<< "$CHECKS"
-    # Checks each publishable crate's manifest and file list; the full
-    # build-from-tarball verify runs at release, in `cargo publish`.
     - name: Package publishable crates
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.package-publishable == 'true' && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' && steps.setup.outcome == 'success' && inputs.package-publishable == 'true' }}
       shell: bash
       env:
         REGISTRY: ${{ inputs.package-registry }}
@@ -230,27 +179,24 @@ runs:
         set -o pipefail
         mapfile -t pkgs < <(cargo metadata --format-version 1 --no-deps --locked \
           | jq -r --arg r "$REGISTRY" '.packages[] | select(.publish | index($r)) | "-p", .name')
-        # pipefail can't see into the process substitution; empty means it failed.
         [ "${#pkgs[@]}" -gt 0 ] || { echo "no publishable crates found" >&2; exit 1; }
         cargo package --no-verify --locked --registry "$REGISTRY" "${pkgs[@]}"
     - name: Restore committed Cargo files
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' }}
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' && steps.setup.outcome == 'success' }}
       shell: bash
       run: git ls-files -z -- Cargo.lock '*Cargo.lock' '*Cargo.toml' | xargs -0 git checkout --
-    # Last: it deletes .cargo/config.toml, which the cargo steps above need.
     - name: Lock file check
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
+      if: ${{ !cancelled() && steps.pass.outcome == 'success' && steps.pass.outputs.hit != 'true' && steps.setup.outcome == 'success' }}
       uses: argyle-labs/.github/.github/actions/cargo-lock-check@main
       with:
         mode: ${{ inputs.lock-check }}
     - name: Record pass
-      if: ${{ success() && steps.sel.outputs.selection != '' }}
+      if: ${{ success() && steps.pass.outputs.hit != 'true' }}
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
       with:
-        mode: record-batch
-        job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && inputs.leg != 'checks' && '-noclippy' || '' }}
-        hashes: ${{ steps.sel.outputs.hashes }}
-        crates: ${{ steps.sel.outputs.missing }}
+        mode: record
+        job: lint-${{ inputs.lock-check }}
+        hash: ${{ steps.src.outputs.hash }}
         endpoint: ${{ inputs.sccache-endpoint }}
         access-key: ${{ inputs.sccache-access-key }}
         secret-key: ${{ inputs.sccache-secret-key }}
