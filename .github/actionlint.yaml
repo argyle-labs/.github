@@ -2,4 +2,4 @@ self-hosted-runner:
   labels:
     - ci-large
     - linux-amd64
-    - linux-arm64
+    - linux-arm64-docker

@@ -85,7 +85,7 @@ inputs:
 outputs:
   compiled:
     description: "'true' when crates were selected and compiled in this job."
-    value: ${{ steps.sel.outputs.selection != '' }}
+    value: ${{ steps.test.outcome == 'success' || steps.compile.outcome == 'success' }}
 
 runs:
   using: composite
@@ -150,10 +150,12 @@ runs:
         HASHES: ${{ steps.sel.outputs.hashes }}
         COVERAGE: ${{ inputs.coverage }}
         IN_BUILD: ${{ steps.shards.outputs.in-build == 'true' }}
+        FORCED: ${{ inputs.force == 'true' || github.event.inputs.force == 'true' }}
       run: |
         printf '%s\n' "$HASHES" > crate-hashes.json
         printf '%s\n' "$COVERAGE" > crate-coverage
         printf '%s\n' "$IN_BUILD" > crate-tested-in-build
+        printf '%s\n' "$FORCED" > crate-build-forced
     - name: Upload crate hashes artifact
       uses: actions/upload-artifact@v4
       with:
@@ -162,6 +164,7 @@ runs:
           crate-hashes.json
           crate-coverage
           crate-tested-in-build
+          crate-build-forced
         retention-days: 1
     - name: Reuse recorded passes
       if: ${{ steps.sel.outputs.selection == '' }}
@@ -179,8 +182,6 @@ runs:
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
         sccache-secret-key: ${{ inputs.sccache-secret-key }}
-        # CI-only: link the image's system OpenSSL instead of compiling
-        # openssl-src; release builds keep vendoring it.
         env: |
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
@@ -196,6 +197,7 @@ runs:
         [ -n "$v" ]
         echo "$VAR=${v}-dev+gci" >> "$GITHUB_ENV"
     - name: Build and test (cargo llvm-cov nextest)
+      id: test
       if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build == 'true' }}
       uses: argyle-labs/.github/.github/actions/cargo-test@main
       with:
@@ -205,14 +207,28 @@ runs:
         nextest-args: --no-fail-fast --no-tests=pass
         coverage: ${{ inputs.coverage }}
         doctests: 'false'
-    - name: Build test binaries for the test shards
-      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build != 'true' }}
-      uses: argyle-labs/.github/.github/actions/cargo-build@main
+    - name: Fetch UI build for the test compile
+      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build != 'true' && inputs.ui == 'true' }}
+      uses: argyle-labs/.github/.github/actions/fetch-artifacts@main
       with:
-        artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
-        args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
-        coverage: ${{ inputs.coverage }}
-        upload: 'false'
+        artifacts: vite-dist:ui/dist
+    - name: Compile test binaries into sccache for the test shards (cargo test --no-run)
+      id: compile
+      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build != 'true' }}
+      shell: bash
+      env:
+        ARGS: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
+        COVERAGE: ${{ inputs.coverage }}
+      run: |
+        export t0=$SECONDS; trap 'echo "build|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
+        read -ra args <<< "$ARGS"
+        if [ "$COVERAGE" = true ]; then
+          target=$(cargo metadata --locked --format-version 1 --no-deps | jq -r .target_directory)
+          cov_env=$(cargo llvm-cov show-env --export-prefix)
+          eval "$cov_env"
+          export CARGO_TARGET_DIR="$target/llvm-cov-target"
+        fi
+        cargo test --locked ${args[@]+"${args[@]}"} --no-run
     - name: Write crate selection
       shell: bash
       env:
@@ -266,8 +282,6 @@ runs:
           echo "$bins"
           echo "EOF_BINS"
         } >> "$GITHUB_OUTPUT"
-    # Only default-branch pushes save baselines; a PR restores the newest one for
-    # its base branch and never writes the shared cache.
     - name: Size baseline key
       id: size-key
       if: ${{ steps.size-bins.outputs.dist != '' }}
@@ -294,8 +308,6 @@ runs:
         path: ${{ steps.size-key.outputs.dir }}
         key: ${{ steps.size-key.outputs.key }}
         restore-keys: ${{ steps.size-key.outputs.prefix }}
-    # Runs only when no recorded baseline exists; never saved. A UI crate cannot
-    # build its base's ui/dist here, so it falls back to the release baseline.
     - name: Build size baseline at the PR base
       id: size-base
       if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' }}
@@ -378,9 +390,7 @@ runs:
       with:
         path: ${{ steps.size-key.outputs.dir }}
         key: ${{ steps.size-key.outputs.key }}
-    # nextest cannot run doctests. With cargo-llvm-cov's environment and target
-    # dir, cargo finds the test build's crates fresh and only rustdoc compiles.
-    - name: Doctests (cargo test --doc)
+    - name: Doctests (cargo test --doc, reusing the test build's crates)
       if: ${{ steps.sel.outputs.selection != '' && inputs.doctests == 'true' }}
       shell: bash
       env:

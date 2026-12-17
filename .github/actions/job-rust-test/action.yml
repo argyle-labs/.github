@@ -1,7 +1,8 @@
 name: CI job — rust test
 description: >
   The whole `test` job. Skipped when job-rust-build ran the tests itself (no
-  `test-partitions`). Otherwise compiles and runs, on this runner, the crates
+  `test-partitions`), unless `force` is true here but not in the build, which tests every crate here.
+  Otherwise compiles and runs, on this runner, the crates
   without a `test` pass for their crate hash that the build selected (its
   `crate-selection` artifact), under cargo-llvm-cov (results plus lcov and
   summary; coverage is report-only); skipped when none remain. The job
@@ -33,7 +34,7 @@ inputs:
     required: false
     default: ""
   force:
-    description: '`true` tests every selected crate regardless of recorded passes (also set by a `force` workflow_dispatch input).'
+    description: '`true` tests every crate regardless of recorded passes, here when job-rust-build ran the tests unforced (also set by a `force` workflow_dispatch input).'
     required: false
     default: "false"
   partition:
@@ -73,9 +74,7 @@ runs:
     - name: Use latest released orca-plugin-toolkit
       id: toolkit
       uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
-    # The build's hashes, so a .github change landing mid-run cannot make this
-    # job select crates the build skipped.
-    - name: Download crate hashes
+    - name: Download the build's crate hashes
       uses: actions/download-artifact@v4
       with:
         name: crate-hashes
@@ -89,13 +88,23 @@ runs:
       shell: bash
       env:
         PARTITION: ${{ inputs.partition }}
+        FORCE: ${{ (inputs.force == 'true' || github.event.inputs.force == 'true') && 'true' || 'false' }}
       run: |
-        in_build=false
-        [ ! -f crate-tested-in-build ] || in_build=$(tr -d '[:space:]' < crate-tested-in-build)
-        echo "in-build=$in_build" >> "$GITHUB_OUTPUT"
-        if [ "$in_build" = true ]; then
+        if [ ! -f crate-tested-in-build ]; then
+          echo "::error title=version skew::build and test actions are from different versions; rerun"
+          exit 1
+        fi
+        in_build=$(tr -d '[:space:]' < crate-tested-in-build)
+        build_forced=false
+        [ ! -f crate-build-forced ] || build_forced=$(tr -d '[:space:]' < crate-build-forced)
+        if [ "$in_build" = true ] && [ "$FORCE" = true ] && [ "$build_forced" != true ]; then
+          echo "forced=true" >> "$GITHUB_OUTPUT"
+          in_build=false
+          echo "Forced: testing every crate here" | tee -a "$GITHUB_STEP_SUMMARY"
+        elif [ "$in_build" = true ]; then
           echo "Tests ran in the build job" | tee -a "$GITHUB_STEP_SUMMARY"
         fi
+        echo "in-build=$in_build" >> "$GITHUB_OUTPUT"
         if [ -f crate-coverage ]; then
           coverage=$(tr -d '[:space:]' < crate-coverage)
         elif [ -f crate-hashes.json ]; then
@@ -136,31 +145,34 @@ runs:
         secret-key: ${{ inputs.sccache-secret-key }}
     - name: Download crate selection
       id: selart
-      if: ${{ steps.sel.outputs.selection != '' }}
+      if: ${{ steps.sel.outputs.selection != '' && steps.key.outputs.forced != 'true' }}
       continue-on-error: true
       uses: actions/download-artifact@v4
       with:
         name: crate-selection
     - name: Crate selection missing
-      if: ${{ steps.sel.outputs.selection != '' && steps.selart.outcome != 'success' }}
+      if: ${{ steps.sel.outputs.selection != '' && steps.key.outputs.forced != 'true' && steps.selart.outcome != 'success' }}
       shell: bash
       env:
         MISSING: ${{ steps.sel.outputs.missing }}
       run: |
         echo "::error title=crate hash mismatch::selected $(jq length <<< "$MISSING") crate(s) but the build selected none (it found recorded passes); build and test computed different crate hashes. Re-run the workflow."
         exit 1
-    # Only crates the build selected run; a lookup failure here must not
-    # record passes for crates the build did not compile.
-    - name: Intersect with built crates
+    - name: Intersect with the crates the build selected (all crates when forced)
       id: run
       if: ${{ steps.sel.outputs.selection != '' }}
       shell: bash
       env:
         MISSING: ${{ steps.sel.outputs.missing }}
         HASHES: ${{ steps.sel.outputs.hashes }}
+        FORCED: ${{ steps.key.outputs.forced == 'true' }}
       run: |
         set -euo pipefail
-        crates=$(jq -c --argjson m "$MISSING" '[.[] | select(. as $c | $m | index($c))]' crate-selection.json)
+        if [ "$FORCED" = true ]; then
+          crates=$(jq -c . <<< "$MISSING")
+        else
+          crates=$(jq -c --argjson m "$MISSING" '[.[] | select(. as $c | $m | index($c))]' crate-selection.json)
+        fi
         n=$(jq length <<< "$crates")
         if [ "$n" -eq 0 ]; then
           filter=""
@@ -191,8 +203,6 @@ runs:
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
         sccache-secret-key: ${{ inputs.sccache-secret-key }}
-        # CI-only: link the image's system OpenSSL instead of compiling
-        # openssl-src; release builds keep vendoring it.
         env: |
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true

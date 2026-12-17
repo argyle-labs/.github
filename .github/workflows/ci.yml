@@ -1,18 +1,5 @@
 name: CI
 
-# PR gate for orca-ecosystem Rust repos. Two checks:
-#   ci    → fmt + clippy + cargo test
-#   build → cross-compile the release binaries for every target
-# Main is not re-tested after merge; release.yml builds the rc draft.
-# Toolchain and caching live in the rust-setup composite action.
-#
-# Caller:
-#   jobs:
-#     ci:
-#       if: github.event_name == 'pull_request'
-#       uses: argyle-labs/.github/.github/workflows/ci.yml@main
-#       secrets: inherit
-
 on:
   workflow_call:
     inputs:
@@ -34,7 +21,7 @@ env:
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
@@ -55,7 +42,7 @@ jobs:
         run: cargo test --all-features --workspace
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     strategy:
       fail-fast: false
       matrix:

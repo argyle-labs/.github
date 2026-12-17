@@ -1,8 +1,3 @@
-# Example: on-merge release promotion from job-release-* actions (orca's shape),
-# paired with release-draft.yml. Publishing the draft RC runs this workflow:
-# one build job per target → package → publish → stable-draft →
-# crates. Publishing the draft stable runs it again for vX.Y.Z. Plugins drop
-# the package/crates jobs and use `asset-profile: binaries`.
 name: Release
 run-name: Release ${{ github.event.release.tag_name || inputs.version }}
 
@@ -51,8 +46,6 @@ jobs:
           sccache-access-key: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
           sccache-secret-key: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
 
-  # Repeat build-<target> per Linux triple (x86_64 musl, aarch64 gnu, ...).
-
   build-aarch64-apple-darwin:
     runs-on: macos
     steps:
@@ -81,8 +74,6 @@ jobs:
         with:
           tag: ${{ env.TAG }}
 
-  # No `if:` on publish: Gitea's act never schedules a job whose `if` reads
-  # needs.*.result, and hangs one that needs a skipped job.
   publish:
     needs: [package, package-macos-pkg]
     runs-on: ubuntu-latest
@@ -112,7 +103,7 @@ jobs:
 
   crates:
     needs: publish
-    runs-on: ci-large
+    runs-on: linux-amd64
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:

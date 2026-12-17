@@ -226,10 +226,9 @@ GitHub leaves both unset; the Gitea org sets `GIT_SERVER_URL` to the Gitea URL a
 | Action | Job | Runs | Inputs |
 |---|---|---|---|
 | `job-vite-build` | `build-ui` | `vite-build`, uploading `vite-dist` | `working-directory` (default `ui`) |
-| `job-rust-build` | `build` | `cargo-test` in place: the selected crates' test binaries compiled once, coverage-instrumented, and run under cargo-llvm-cov (with `test-partitions` above 1, only compiled by `cargo-build`), plus the `crate-selection` artifact; then `cargo test --doc` for those crates against that compiled tree | `ui`, `extra-paths`, `features`, `force`, `drop-cargo-config`, `version-env`, `build-jobs`, `debuginfo`, `test-partitions` (shard count; skip needs every `test-<k>-of-<n>` marker), `doctests` (default `'true'`), `size-check`, `sccache-*` |
-| `job-rust-test` | `test` (`needs: build`; matrix over `partition: <k>/<n>` to shard) | nothing when `build` ran the tests; else `cargo-test` in place under cargo-llvm-cov on its shard: results plus lcov and summary | `image-tag`, `workflow-file`, `ui`, `extra-paths`, `features`, `version-env`, `force`, `drop-cargo-config`, `build-jobs`, `debuginfo`, `partition`, `sccache-*` |
-| `job-rust-test-cleanup` | `test-cleanup` (`needs: test`, `if: always() && needs.test.result != 'cancelled'`; sharded `test` only) | `delete-artifact` on `nextest-archive` | `name` |
-| `job-rust-coverage` | `test` (`needs: build`), in place of `job-rust-test` | `job-rust-test` | `image-tag`, `workflow-file`, `ui`, `build-jobs`, `debuginfo`, `partition`, `sccache-*` |
+| `job-rust-build` | `build` | `cargo-test` in place: the selected crates' test binaries compiled once, coverage-instrumented, and run under cargo-llvm-cov (with `test-partitions` above 1, only compiled with `cargo test --no-run` to warm sccache), plus the `crate-selection` artifact; then `cargo test --doc` for those crates against that compiled tree | `ui`, `extra-paths`, `features`, `force`, `drop-cargo-config`, `version-env`, `build-jobs`, `debuginfo`, `test-partitions` (shard count; skip needs every `test-<k>-of-<n>` marker), `doctests` (default `'true'`), `size-check`, `sccache-*` |
+| `job-rust-test` | `test` (`needs: build`; matrix over `partition: <k>/<n>` to shard) | nothing when `build` ran the tests, unless `force` is set here but not on `build` (then every crate here); else `cargo-test` in place under cargo-llvm-cov on its shard: results plus lcov and summary | `image-tag`, `workflow-file`, `ui`, `extra-paths`, `features`, `version-env`, `force`, `drop-cargo-config`, `build-jobs`, `debuginfo`, `partition`, `sccache-*` |
+| `job-rust-coverage` | `test` (`needs: build`), in place of `job-rust-test` | `job-rust-test` | `image-tag`, `workflow-file`, `ui`, `extra-paths`, `features`, `version-env`, `force`, `build-jobs`, `debuginfo`, `partition`, `sccache-*` |
 | `job-vite-test` | `test-ui` | `vitest`, `svelte-check` | `working-directory`, `sccache-*` |
 | `job-rust-lint` | `lint` | repo `scripts`, `actionlint`; for selected crates `cargo-fmt`, `cargo-clippy`, `cargo-hakari-check`, `cargo-checks`, publishable packaging, `cargo-lock-check` (clippy in a persistent `cargo-target-cache` dir) | `image-tag`, `workflow-file`, `ui`, `extra-paths`, `features`, `force`, `drop-cargo-config`, `scripts`, `cargo-checks`, `package-publishable`, `package-registry`, `build-jobs`, `debuginfo`, `lock-check` (`enforce` \| `warn`), `target-cache`, `leg` (`clippy` \| `checks`: one half per leg of a `matrix: leg: [clippy, checks]`; the legs report as checks `lint (clippy)` / `lint (checks)`, so update required status checks / branch protection when adopting), `sccache-*` |
 | `job-rust-doctest` | `lint-doctest` (superseded: `build` runs doctests; drop the job) | `cargo test --doc` | `image-tag`, `workflow-file`, `ui`, `packages`, `build-jobs`, `debuginfo`, `sccache-*` |
@@ -257,15 +256,9 @@ To shard tests n ways, set `build`'s `test-partitions` to n and give `test` a `p
       - uses: argyle-labs/.github/.github/actions/job-rust-test@main
         with:
           partition: ${{ matrix.partition }}
-  test-cleanup:
-    needs: test
-    if: always() && needs.test.result != 'cancelled'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: argyle-labs/.github/.github/actions/job-rust-test-cleanup@main
 ```
 
-No test binary is passed between jobs, so `build` and `test` may land on runners of different architectures. `test-cleanup` deletes a `nextest-archive` artifact a caller's own `cargo-build` uploaded.
+No test binary is passed between jobs, so `build` and `test` may land on runners of different architectures.
 
 ### Release job actions
 
@@ -395,7 +388,7 @@ Common inputs: `working-directory` (default `.`) on every action; `artifacts` (l
 
 | Action | Runs | Extra inputs | Outputs |
 |---|---|---|---|
-| `cargo-build` | `cargo llvm-cov nextest-archive` (the build: test binaries, compiled once, coverage-instrumented; plain `cargo nextest archive` when `coverage: 'false'`) | `args`, `coverage` (default `'true'`), `upload` (default `'true'`; the binaries run only on the building runner's architecture), `name-suffix` | artifact `nextest-archive<name-suffix>` |
+| `cargo-build` | `cargo llvm-cov nextest-archive` (the build: test binaries, compiled once, coverage-instrumented; plain `cargo nextest archive` when `coverage: 'false'`) | `args`, `coverage` (default `'true'`), `name-suffix` | artifact `nextest-archive<name-suffix>` |
 | `cargo-test` | the archive, or with `archive: 'false'` `args` compiled and run in place, once, via `cargo-llvm-cov` (plain `cargo nextest run` when `coverage: 'false'`); then `cargo test --doc` unless `doctests: 'false'` | `archive` (default `'true'`), `args`, `coverage` (default `'true'`), `nextest-args`, `partition`, `doctests` (default `'true'`), `name-suffix` | artifact `lcov<name-suffix>[-<k>-of-<n>]`, step-summary table |
 | `cargo-clippy` | `cargo clippy -- -D warnings` (also compiles bins/examples) | `args` | |
 | `cargo-fmt` | `cargo fmt --all --check` | | |

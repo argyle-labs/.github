@@ -1,39 +1,5 @@
 name: Plugin compat
 
-# Builds, tests and sideloads every plugin against one orca release
-# (job-plugin-compat per plugin) and fails if any plugin breaks. orca's release
-# runs it against each RC once its crates are published, before the stable
-# draft, passing the sha256 of the musl binary its own build produced:
-#
-#   plugin-compat:
-#     needs: [crates, build-x86_64-linux-musl]
-#     uses: argyle-labs/.github/.github/workflows/plugin-compat.yml@main
-#     with:
-#       orca-version: ${{ github.event.release.tag_name || inputs.version }}
-#       orca-sha256: ${{ needs.build-x86_64-linux-musl.outputs.orca-sha256 }}
-#     secrets:
-#       ORCA_FETCH_TOKEN: ${{ secrets.ORCA_FETCH_TOKEN }}
-#       CI_REGISTRY_USER: ${{ secrets.CI_REGISTRY_USER }}
-#       CI_REGISTRY_TOKEN: ${{ secrets.CI_REGISTRY_TOKEN }}
-#       CI_PASS_RO_S3_ACCESS_KEY: ${{ secrets.CI_PASS_RO_S3_ACCESS_KEY }}
-#       CI_PASS_RO_S3_SECRET_KEY: ${{ secrets.CI_PASS_RO_S3_SECRET_KEY }}
-#       CI_PASS_S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
-#       CI_PASS_S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
-#
-# The roster is the union of every non-archived argyle-labs repo with the
-# `plugin` topic (the marker orca's plugin catalog discovers by) and
-# job-plugin-compat/plugins.txt; `test:<fixture>` entries run a fixture from
-# job-plugin-compat/test/ instead.
-#
-# Plugin code never shares a container with a later trusted step:
-#   build      plugin pin, build and test as the unprivileged `plug`, with no
-#              secret; uploads the bins and a row its trusted steps write.
-#   handshake  a fresh container sideloads those bins into a throwaway daemon
-#              run as `plug`, checking the daemon holds its port on every query.
-#   summary    never runs plugin code; the only job holding the pass-marker
-#              write key (CI_PASS_S3_*). The pre-build lookup reads markers
-#              with a read-only key (CI_PASS_RO_S3_*).
-
 on:
   workflow_call:
     inputs:
@@ -334,8 +300,6 @@ jobs:
           PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/sandbox.sh reap
 
-      # The one step without its own BASH_ENV and PATH, so it sees any set by a
-      # workflow command; it runs only builtins.
       - name: No workflow command took effect
         if: ${{ always() }}
         run: |
@@ -527,8 +491,6 @@ jobs:
           PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/sandbox.sh reap
 
-      # The one step without its own BASH_ENV and PATH, so it sees any set by a
-      # workflow command; it runs only builtins.
       - name: No workflow command took effect
         if: ${{ always() }}
         run: |

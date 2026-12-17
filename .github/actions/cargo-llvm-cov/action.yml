@@ -52,7 +52,6 @@ runs:
           cargo llvm-cov nextest --no-report --locked ${args[@]+"${args[@]}"} ${nextest_args[@]+"${nextest_args[@]}"}
           exit
         fi
-        # nextest canonicalizes the --extract-to dir, which a fresh checkout lacks.
         mkdir -p "${CARGO_TARGET_DIR:-target}/llvm-cov-target"
         cargo llvm-cov nextest --no-report ${nextest_args[@]+"${nextest_args[@]}"} --archive-file nextest-archive.tar.zst --workspace-remap .
 

@@ -25,8 +25,16 @@ inputs:
     description: 'crate-hashes `extra-paths`; must match job-rust-build''s.'
     required: false
     default: ""
+  features:
+    description: 'Cargo feature arguments; must match job-rust-build''s.'
+    required: false
+    default: "--all-features"
+  version-env:
+    description: 'job-rust-build `version-env`; must match it.'
+    required: false
+    default: ""
   force:
-    description: '`true` tests every archived crate regardless of recorded passes (also set by a `force` workflow_dispatch input).'
+    description: '`true` tests every crate regardless of recorded passes (also set by a `force` workflow_dispatch input).'
     required: false
     default: "false"
   build-jobs:
@@ -65,6 +73,8 @@ runs:
         ui: ${{ inputs.ui }}
         partition: ${{ inputs.partition }}
         extra-paths: ${{ inputs.extra-paths }}
+        features: ${{ inputs.features }}
+        version-env: ${{ inputs.version-env }}
         force: ${{ inputs.force }}
         build-jobs: ${{ inputs.build-jobs }}
         debuginfo: ${{ inputs.debuginfo }}

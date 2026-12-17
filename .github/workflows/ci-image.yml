@@ -1,30 +1,5 @@
 name: CI image (ci-rust)
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Build + publish the prebuilt Rust toolchain image (ci-image/Dockerfile) to the
-# INTERNAL Gitea container registry. Consumed by plugin-ci.yml / plugin-release
-# via `container:` so CI/release jobs never re-acquire the toolchain (the
-# recurring rustup / static.rust-lang.org Fastly-egress failure). See issue #53.
-#
-# Rebuild is rare — only when the pinned Rust version bumps (track
-# orca/rust-toolchain.toml), the Dockerfile changes, or the weekly base-image
-# refresh. NOT part of the per-plugin hot path.
-#
-# Prereqs (epic slice 1, Gitea admin): container registry enabled + a publish
-# robot account. Org secrets: CI_REGISTRY_USER / CI_REGISTRY_TOKEN.
-# (Names use the CI_ prefix, NOT GITEA_ — Gitea reserves the GITEA_/GITHUB_
-# prefixes and rejects action secret/var names that use them.)
-# Org var CI_REGISTRY points at the registry host; the committed default is
-# the vanity host `gitea.scottkey.me` (TLS via Caddy). Runner hosts on the
-# tailnet resolve it over valid TLS, so the default path needs NO insecure /
-# HTTP handling — prefer it. Only when CI_REGISTRY is set to a plain-HTTP LAN
-# endpoint (a runner that can't resolve the vanity name) set org var
-# CI_REGISTRY_HTTP=true: the build then marks it insecure for buildkit, and you
-# must also add that endpoint to the runner docker daemon's insecure-registries
-# so `docker login` works. The real LAN endpoint lives in the var, never here —
-# this repo mirrors to public GitHub.
-# ─────────────────────────────────────────────────────────────────────────────
-
 on:
   workflow_dispatch:
     inputs:
@@ -40,7 +15,6 @@ on:
       - .github/actions/job-image-build-platform/**
       - .github/actions/job-image-merge/**
   schedule:
-    # Weekly base-image + security refresh (Mondays 08:00 UTC).
     - cron: "0 8 * * 1"
 
 concurrency:
@@ -98,7 +72,7 @@ jobs:
           - platform: linux/amd64
             runs-on: linux-amd64
           - platform: linux/arm64
-            runs-on: linux-arm64
+            runs-on: linux-arm64-docker
     runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -120,7 +94,7 @@ jobs:
 
   merge:
     needs: [version, build]
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Image tags
