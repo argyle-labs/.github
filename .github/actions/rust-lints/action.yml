@@ -1,0 +1,18 @@
+name: Rust lint table
+description: >
+  Fails when the repo's Cargo.toml lint table differs from the canonical
+  rust-lints.toml in this action. Fix locally with
+  `.github/actions/rust-lints/sync.sh <repo>` from a .github checkout.
+
+inputs:
+  working-directory:
+    description: 'Directory holding the root Cargo.toml.'
+    required: false
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - name: Rust lint table
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/sync.sh" --check "${{ inputs.working-directory }}"
