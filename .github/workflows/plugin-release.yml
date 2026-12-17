@@ -39,13 +39,13 @@ on:
           ["x86_64-unknown-linux-gnu","x86_64-unknown-linux-musl","aarch64-apple-darwin"]
       runs_on:
         description: >-
-          JSON map triple → runs-on label. Unlisted → ubuntu-latest (zig-cross).
+          JSON map triple → runs-on label. Unlisted → linux-amd64 (zig-cross).
           Linux triples build inside the x86_64 ci-rust container, so route
           them only to x86_64 Linux runners.
         required: false
         type: string
         default: >-
-          {"x86_64-unknown-linux-gnu":"ubuntu-latest","aarch64-unknown-linux-gnu":"ubuntu-latest","x86_64-unknown-linux-musl":"ubuntu-latest","aarch64-unknown-linux-musl":"ubuntu-latest","aarch64-apple-darwin":"macos","x86_64-apple-darwin":"ubuntu-latest"}
+          {"x86_64-unknown-linux-gnu":"linux-amd64","aarch64-unknown-linux-gnu":"linux-amd64","x86_64-unknown-linux-musl":"linux-amd64","aarch64-unknown-linux-musl":"linux-amd64","aarch64-apple-darwin":"macos","x86_64-apple-darwin":"linux-amd64"}
       bins:
         description: JSON array of bin names. Empty ([]) = derive from cargo metadata.
         required: false
@@ -116,7 +116,7 @@ jobs:
   build-x86_64-linux-gnu:
     needs: [version, ui-build]
     if: contains(fromJSON(inputs.targets), 'x86_64-unknown-linux-gnu')
-    runs-on: ${{ fromJSON(inputs.runs_on)['x86_64-unknown-linux-gnu'] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runs_on)['x86_64-unknown-linux-gnu'] || 'linux-amd64' }}
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:
@@ -147,7 +147,7 @@ jobs:
   build-aarch64-linux-gnu:
     needs: [version, ui-build]
     if: contains(fromJSON(inputs.targets), 'aarch64-unknown-linux-gnu')
-    runs-on: ${{ fromJSON(inputs.runs_on)['aarch64-unknown-linux-gnu'] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runs_on)['aarch64-unknown-linux-gnu'] || 'linux-amd64' }}
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:
@@ -178,7 +178,7 @@ jobs:
   build-x86_64-linux-musl:
     needs: [version, ui-build]
     if: contains(fromJSON(inputs.targets), 'x86_64-unknown-linux-musl')
-    runs-on: ${{ fromJSON(inputs.runs_on)['x86_64-unknown-linux-musl'] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runs_on)['x86_64-unknown-linux-musl'] || 'linux-amd64' }}
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:
@@ -209,7 +209,7 @@ jobs:
   build-aarch64-linux-musl:
     needs: [version, ui-build]
     if: contains(fromJSON(inputs.targets), 'aarch64-unknown-linux-musl')
-    runs-on: ${{ fromJSON(inputs.runs_on)['aarch64-unknown-linux-musl'] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runs_on)['aarch64-unknown-linux-musl'] || 'linux-amd64' }}
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:
@@ -240,7 +240,7 @@ jobs:
   build-aarch64-darwin:
     needs: [version, ui-build]
     if: contains(fromJSON(inputs.targets), 'aarch64-apple-darwin')
-    runs-on: ${{ fromJSON(inputs.runs_on)['aarch64-apple-darwin'] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runs_on)['aarch64-apple-darwin'] || 'linux-amd64' }}
     outputs:
       orca-source: ${{ steps.build.outputs.orca-source }}
     steps:
@@ -263,7 +263,7 @@ jobs:
   build-x86_64-darwin:
     needs: [version, ui-build]
     if: contains(fromJSON(inputs.targets), 'x86_64-apple-darwin')
-    runs-on: ${{ fromJSON(inputs.runs_on)['x86_64-apple-darwin'] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(inputs.runs_on)['x86_64-apple-darwin'] || 'linux-amd64' }}
     outputs:
       orca-source: ${{ steps.build.outputs.orca-source }}
     steps:

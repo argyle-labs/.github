@@ -1,6 +1,8 @@
 name: cargo test
 description: >
-  Runs the cargo-build nextest archive once (the job `needs:` the build job):
+  Runs the tests once, from the cargo-build nextest archive (the job `needs:`
+  the build job, on the same architecture) or with `archive` false compiled
+  and run in place:
   with `coverage` under cargo-llvm-cov (lcov + summary, report-only), else
   plain `cargo nextest run`. Then doctests, which nextest does not run and
   which compile against sccache.
@@ -15,8 +17,12 @@ inputs:
     description: 'Lines of `name:path`: artifacts from earlier jobs placed before the step runs (e.g. `vite-dist:ui/dist`).'
     required: false
     default: ""
+  archive:
+    description: "Run the cargo-build archive ('true') or compile `args` and run in place ('false')."
+    required: false
+    default: "true"
   args:
-    description: 'Cargo arguments for the doctests. Split on whitespace with no quoting; pass features comma-separated.'
+    description: 'Cargo package/feature arguments for the doctests and, with `archive` false, the tests. Split on whitespace with no quoting; pass features comma-separated.'
     required: false
     default: "--workspace --all-features"
   name-suffix:
@@ -49,6 +55,7 @@ runs:
         artifacts: ${{ inputs.artifacts }}
 
     - name: Download test archive
+      if: ${{ inputs.archive == 'true' }}
       uses: actions/download-artifact@v4
       with:
         name: nextest-archive${{ inputs.name-suffix }}
@@ -61,6 +68,8 @@ runs:
         working-directory: ${{ inputs.working-directory }}
         nextest-args: ${{ inputs.nextest-args }}
         partition: ${{ inputs.partition }}
+        archive: ${{ inputs.archive }}
+        args: ${{ inputs.args }}
         name-suffix: ${{ inputs.name-suffix }}
 
     - name: Test
@@ -70,10 +79,17 @@ runs:
       env:
         NEXTEST_ARGS: ${{ inputs.nextest-args }}
         PARTITION: ${{ inputs.partition }}
+        ARCHIVE: ${{ inputs.archive }}
+        ARGS: ${{ inputs.args }}
       run: |
         export t0=$SECONDS; trap 'echo "test|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
         read -ra nextest_args <<< "$NEXTEST_ARGS"
         [ -z "$PARTITION" ] || nextest_args+=(--partition "hash:$PARTITION")
+        if [ "$ARCHIVE" != true ]; then
+          read -ra args <<< "$ARGS"
+          cargo nextest run --locked ${args[@]+"${args[@]}"} ${nextest_args[@]+"${nextest_args[@]}"}
+          exit
+        fi
         cargo nextest run ${nextest_args[@]+"${nextest_args[@]}"} --archive-file nextest-archive.tar.zst --workspace-remap .
 
     - name: Doctests

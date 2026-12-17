@@ -39,7 +39,7 @@ jobs:
 
   build-x86_64-linux-gnu:
     needs: ui-build
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:
@@ -52,7 +52,7 @@ jobs:
 
   build-x86_64-linux-musl:
     needs: ui-build
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:

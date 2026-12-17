@@ -215,7 +215,7 @@ jobs:
   build:
     needs: discover
     name: build (${{ matrix.leg.entry }})
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:
@@ -401,7 +401,7 @@ jobs:
     needs: [discover, build]
     if: ${{ always() && needs.discover.result == 'success' }}
     name: handshake (${{ matrix.leg.entry }})
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:

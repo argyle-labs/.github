@@ -28,7 +28,7 @@ env:
 
 jobs:
   build-x86_64-linux-gnu:
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
       credentials:

@@ -3,10 +3,12 @@ description: >
   The whole `build` job: the test binaries of every crate without a `build` and
   `test` pass for its crate hash (crate-select: changed crates plus their
   reverse dependents) compiled once, coverage-instrumented unless `coverage`
-  is false, into the
-  `nextest-archive` artifact that job-rust-test runs, plus the `crate-selection`
-  artifact naming those crates and the `crate-hashes` artifact the test job selects against; then those crates' doctests against the same
-  compiled tree. Skipped when no crate is selected, except that
+  is false, and run in this job (cargo-llvm-cov lcov plus summary), so no
+  binary leaves the runner that built it; with `test-partitions` above 1 only
+  compiled, and each job-rust-test shard compiles and runs its own. Uploads the
+  `crate-selection` artifact naming those crates and the `crate-hashes`
+  artifact the test job selects against; then runs those crates' doctests
+  against the same compiled tree. Skipped when no crate is selected, except that
   `crate-selection.json` is always written (`[]` when empty). Run in the `ci-rust`
   container; checks out the repo itself.
 
@@ -56,11 +58,11 @@ inputs:
     required: false
     default: ""
   coverage:
-    description: "Coverage-instrument the test archive ('true' or 'false'); job-rust-test reads it from the `crate-hashes` artifact."
+    description: "Coverage-instrument the test binaries ('true' or 'false'); job-rust-test reads it from the `crate-hashes` artifact."
     required: false
     default: "true"
   doctests:
-    description: 'Run `cargo test --doc` after the archive build, reusing its compiled crates.'
+    description: 'Run `cargo test --doc` after the test build, reusing its compiled crates.'
     required: false
     default: "true"
   size-check:
@@ -79,6 +81,11 @@ inputs:
     description: 'S3 cache secret key (pass `secrets.SCCACHE_S3_SECRET_KEY`).'
     required: false
     default: ""
+
+outputs:
+  compiled:
+    description: "'true' when crates were selected and compiled in this job."
+    value: ${{ steps.sel.outputs.selection != '' }}
 
 runs:
   using: composite
@@ -102,6 +109,7 @@ runs:
         esac
         echo "suffix=$sfx" >> "$GITHUB_OUTPUT"
         if [ -z "$N" ] || [ "$N" = 1 ]; then
+          echo "in-build=true" >> "$GITHUB_OUTPUT"
           echo "jobs=test$sfx" >> "$GITHUB_OUTPUT"
         elif [[ "$N" =~ ^[1-9][0-9]*$ ]]; then
           echo "jobs=$(for k in $(seq 1 "$N"); do printf 'test-%s-of-%s%s ' "$k" "$N" "$sfx"; done)" >> "$GITHUB_OUTPUT"
@@ -141,9 +149,11 @@ runs:
       env:
         HASHES: ${{ steps.sel.outputs.hashes }}
         COVERAGE: ${{ inputs.coverage }}
+        IN_BUILD: ${{ steps.shards.outputs.in-build == 'true' }}
       run: |
         printf '%s\n' "$HASHES" > crate-hashes.json
         printf '%s\n' "$COVERAGE" > crate-coverage
+        printf '%s\n' "$IN_BUILD" > crate-tested-in-build
     - name: Upload crate hashes artifact
       uses: actions/upload-artifact@v4
       with:
@@ -151,6 +161,7 @@ runs:
         path: |
           crate-hashes.json
           crate-coverage
+          crate-tested-in-build
         retention-days: 1
     - name: Reuse recorded passes
       if: ${{ steps.sel.outputs.selection == '' }}
@@ -184,13 +195,24 @@ runs:
         v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
         [ -n "$v" ]
         echo "$VAR=${v}-dev+gci" >> "$GITHUB_ENV"
-    - name: Build test archive (cargo llvm-cov nextest-archive)
-      if: ${{ steps.sel.outputs.selection != '' }}
+    - name: Build and test (cargo llvm-cov nextest)
+      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build == 'true' }}
+      uses: argyle-labs/.github/.github/actions/cargo-test@main
+      with:
+        artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
+        archive: 'false'
+        args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
+        nextest-args: --no-fail-fast --no-tests=pass
+        coverage: ${{ inputs.coverage }}
+        doctests: 'false'
+    - name: Build test binaries for the test shards
+      if: ${{ steps.sel.outputs.selection != '' && steps.shards.outputs.in-build != 'true' }}
       uses: argyle-labs/.github/.github/actions/cargo-build@main
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
         coverage: ${{ inputs.coverage }}
+        upload: 'false'
     - name: Write crate selection
       shell: bash
       env:
@@ -357,7 +379,7 @@ runs:
         path: ${{ steps.size-key.outputs.dir }}
         key: ${{ steps.size-key.outputs.key }}
     # nextest cannot run doctests. With cargo-llvm-cov's environment and target
-    # dir, cargo finds the archive build's crates fresh and only rustdoc compiles.
+    # dir, cargo finds the test build's crates fresh and only rustdoc compiles.
     - name: Doctests (cargo test --doc)
       if: ${{ steps.sel.outputs.selection != '' && inputs.doctests == 'true' }}
       shell: bash
@@ -397,6 +419,17 @@ runs:
       with:
         mode: record-batch
         job: build${{ steps.shards.outputs.suffix }}
+        hashes: ${{ steps.sel.outputs.hashes }}
+        crates: ${{ steps.sel.outputs.missing }}
+        endpoint: ${{ inputs.sccache-endpoint }}
+        access-key: ${{ inputs.sccache-access-key }}
+        secret-key: ${{ inputs.sccache-secret-key }}
+    - name: Record test pass
+      if: ${{ success() && steps.sel.outputs.selection != '' && steps.shards.outputs.in-build == 'true' }}
+      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
+      with:
+        mode: record-batch
+        job: test${{ steps.shards.outputs.suffix }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}

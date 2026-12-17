@@ -153,7 +153,7 @@ jobs:
   #   targets callers pass (SHARDS below); more targets than shards fails loudly.
   build:
     needs: version
-    runs-on: ubuntu-latest
+    runs-on: linux-amd64
     # Prebaked toolchain, zig, cargo-zigbuild and sccache: rust-setup and
     # build-target skip their rustup/dtolnay/pip/curl bootstraps here.
     container:

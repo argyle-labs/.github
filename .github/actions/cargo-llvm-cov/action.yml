@@ -1,7 +1,7 @@
 name: cargo llvm-cov
 description: >
-  Runs a coverage-instrumented cargo-build nextest archive once under
-  `cargo llvm-cov nextest`: test failures fail the step; the lcov artifact and
+  Runs the tests once under `cargo llvm-cov nextest`, from a
+  coverage-instrumented cargo-build nextest archive or compiled in place: test failures fail the step; the lcov artifact and
   step-summary table are report-only (a reporting failure only warns). This is
   how cargo-test runs when `coverage` is on; use cargo-test rather than this
   directly.
@@ -19,6 +19,14 @@ inputs:
     description: 'nextest shard `<k>/<n>` (1-based), run as `--partition hash:<k>/<n>`; the lcov artifact gains `-<k>-of-<n>`. Empty runs every test.'
     required: false
     default: ""
+  archive:
+    description: "Run the cargo-build archive ('true') or compile `args` and run in place ('false')."
+    required: false
+    default: "true"
+  args:
+    description: 'Cargo package/feature arguments when `archive` is false. Split on whitespace with no quoting.'
+    required: false
+    default: "--workspace --all-features"
   name-suffix:
     description: 'Appended to the `lcov` artifact name; must be unique per call when a repo runs tests more than once per run.'
     required: false
@@ -33,10 +41,17 @@ runs:
       env:
         NEXTEST_ARGS: ${{ inputs.nextest-args }}
         PARTITION: ${{ inputs.partition }}
+        ARCHIVE: ${{ inputs.archive }}
+        ARGS: ${{ inputs.args }}
       run: |
         export t0=$SECONDS; trap 'echo "test|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
         read -ra nextest_args <<< "$NEXTEST_ARGS"
         [ -z "$PARTITION" ] || nextest_args+=(--partition "hash:$PARTITION")
+        if [ "$ARCHIVE" != true ]; then
+          read -ra args <<< "$ARGS"
+          cargo llvm-cov nextest --no-report --locked ${args[@]+"${args[@]}"} ${nextest_args[@]+"${nextest_args[@]}"}
+          exit
+        fi
         # nextest canonicalizes the --extract-to dir, which a fresh checkout lacks.
         mkdir -p "${CARGO_TARGET_DIR:-target}/llvm-cov-target"
         cargo llvm-cov nextest --no-report ${nextest_args[@]+"${nextest_args[@]}"} --archive-file nextest-archive.tar.zst --workspace-remap .
@@ -45,16 +60,20 @@ runs:
       if: ${{ !cancelled() }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        ARCHIVE: ${{ inputs.archive }}
       run: |
         export t0=$SECONDS; trap 'echo "coverage|$((SECONDS - t0))|$?" >> /tmp/ci-phases' EXIT
-        if ! cargo llvm-cov report --nextest-archive-file nextest-archive.tar.zst --lcov --output-path lcov.info; then
+        src=()
+        [ "$ARCHIVE" != true ] || src=(--nextest-archive-file nextest-archive.tar.zst)
+        if ! cargo llvm-cov report ${src[@]+"${src[@]}"} --lcov --output-path lcov.info; then
           echo "::warning title=coverage::cargo llvm-cov report failed; coverage is report-only"
           exit 0
         fi
         {
           echo "### Coverage"
           echo '```'
-          cargo llvm-cov report --nextest-archive-file nextest-archive.tar.zst --summary-only
+          cargo llvm-cov report ${src[@]+"${src[@]}"} --summary-only
           echo '```'
         } | tee -a "$GITHUB_STEP_SUMMARY" || echo "::warning title=coverage::coverage summary failed; coverage is report-only"
 
