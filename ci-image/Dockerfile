@@ -29,12 +29,9 @@ RUN set -eux; \
         libssl-dev mold; \
     rm -rf /var/lib/apt/lists/*
 # libssl-dev + mold serve the CI compile-speed path:
-#   - libssl-dev lets `OPENSSL_NO_VENDOR=1` link the system OpenSSL on the PR
-#     gate instead of compiling openssl-src from source every cold build (the
-#     single biggest cold-compile cost — pulled in twice, via git2's
-#     vendored-openssl and rusqlite's bundled-sqlcipher-vendored-openssl).
-#     Release/cross builds do NOT set OPENSSL_NO_VENDOR, so they keep vendoring
-#     the static lib for musl — libssl-dev's mere presence changes nothing there.
+#   - libssl-dev is required to build the x86_64-unknown-linux-gnu release,
+#     which links the system libcrypto. Vendored openssl-src is used only for
+#     the musl target.
 #   - mold is the fast linker (was best-effort apt at job time); baking it in
 #     makes it guaranteed and removes a per-job install.
 
