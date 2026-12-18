@@ -146,8 +146,8 @@ jobs:
 
       - name: Warm plugin-compat build (sandbox profile)
         env:
-          SCCACHE_KEY: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
-          SCCACHE_SECRET: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
+          SCCACHE_KEY: ${{ secrets.SCCACHE_COMPAT_S3_ACCESS_KEY }}
+          SCCACHE_SECRET: ${{ secrets.SCCACHE_COMPAT_S3_SECRET_KEY }}
         run: |
           set -euo pipefail
           . .github/actions/job-plugin-compat/sandbox.sh

@@ -8,7 +8,7 @@ set -euo pipefail
 umask 022
 
 : "${ORCA_VERSION:?}" "${PIN:?}" "${GITHUB_OUTPUT:?}"
-plugin=$1 out=$2
+plugin=$1 out=$2 mode=${3:-build}
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=sandbox.sh
 . "$here/sandbox.sh"
@@ -49,6 +49,16 @@ build_plugin() {
 
 test_plugin() { cargo_phase "cargo test --release -j \"\$JOBS\""; }
 
+sccache_errors() {
+  local log=$PLUG_HOME/tmp/sccache-error.log n
+  [ -e "$log" ] || [ -L "$log" ] || return 0
+  n=$(safe_read "$log" 1048576 | /usr/bin/wc -l) || { echo "::warning title=sccache errors::the sccache error log is not a regular file under 1 MiB"; return 0; }
+  [ "$n" -gt 0 ] || return 0
+  echo "::warning title=sccache errors::$n lines in the sccache error log of the $1 phase"
+  safe_read "$log" 1048576 | /usr/bin/tail -n 20 | plug_output
+  /usr/bin/rm -f -- "$log"
+}
+
 metadata() {
   in_plugin /usr/bin/timeout -k 5 300 cargo metadata --no-deps --format-version 1 > "$out/metadata.json"
 }
@@ -88,12 +98,21 @@ reap
 /usr/bin/chown -RhP "$PLUG:$PLUG" "$plugin"
 harden "$plugin"
 
-if phase pin in_plugin PIN="$PIN" VERSION="$ORCA_VERSION" /bin/bash "$here/prepare.sh" \
-  && phase build build_plugin \
+if [ "$mode" = pin ]; then
+  if phase pin in_plugin PIN="$PIN" VERSION="$ORCA_VERSION" /bin/bash "$here/prepare.sh"; then pin=pass; else pin=fail; fi
+  printf 'pin=%s\n' "$pin" >> "$GITHUB_OUTPUT"
+  [ "$pin" = pass ]
+  exit
+fi
+
+: "${PINNED:?}"
+if [ "$PINNED" = pass ] \
+  && { phase build build_plugin; rc=$?; sccache_errors build; [ "$rc" = 0 ]; } \
   && phase metadata metadata \
   && collect; then
   build=pass
   if phase test test_plugin; then test=pass; else test=fail; fi
+  sccache_errors test
 else
   build=fail
   /usr/bin/rm -f "$out"/*
