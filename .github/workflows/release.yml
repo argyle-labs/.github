@@ -224,11 +224,19 @@ jobs:
           codegen-units: "1"
           opt-level: z
 
+      - name: Release candidate profile
+        id: rcprof
+        if: ${{ steps.sel.outputs.skip != 'true' && inputs.asset-profile == 'full' && needs.version.outputs.prerelease == 'true' }}
+        uses: ./.ci/.github/actions/rust-release-profile
+        with:
+          lto: "off"
+          codegen-units: "16"
+
       - name: Rust setup
         if: steps.sel.outputs.skip != 'true'
         uses: ./.ci/.github/actions/rust-setup
         with:
-          cache-key: release-${{ steps.sel.outputs.target }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
+          cache-key: release-${{ steps.sel.outputs.target }}${{ (steps.relprof.outputs.key || steps.rcprof.outputs.key) && format('-{0}', steps.relprof.outputs.key || steps.rcprof.outputs.key) || '' }}
           orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
           sccache-endpoint: ${{ vars.SCCACHE_ENDPOINT }}
           sccache-region: ${{ vars.SCCACHE_REGION }}
