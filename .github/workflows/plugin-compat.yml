@@ -234,7 +234,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
-      options: --memory=6g --memory-swap=6g --cpus=2
+      options: --memory=6g --memory-swap=6g --cpus=4
       credentials:
         username: ${{ secrets.CI_REGISTRY_USER }}
         password: ${{ secrets.CI_REGISTRY_TOKEN }}
@@ -489,7 +489,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
-      options: --memory=6g --memory-swap=6g --cpus=2
+      options: --memory=6g --memory-swap=6g --cpus=4
       credentials:
         username: ${{ secrets.CI_REGISTRY_USER }}
         password: ${{ secrets.CI_REGISTRY_TOKEN }}
