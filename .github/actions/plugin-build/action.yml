@@ -58,21 +58,21 @@ inputs:
     required: false
     default: "1.95.0"
   profile-strip:
-    description: CARGO_PROFILE_RELEASE_STRIP (rust-release-profile). Empty = Cargo.toml profile.
+    description: CARGO_PROFILE_RELEASE_STRIP. Empty = rust-release-profile preset.
     required: false
-    default: symbols
+    default: ""
   profile-lto:
-    description: CARGO_PROFILE_RELEASE_LTO (rust-release-profile). Empty = Cargo.toml profile.
+    description: CARGO_PROFILE_RELEASE_LTO. Empty = rust-release-profile preset.
     required: false
-    default: "true"
+    default: ""
   profile-codegen-units:
-    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS (rust-release-profile). Empty = Cargo.toml profile.
+    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS. Empty = rust-release-profile preset.
     required: false
-    default: "1"
+    default: ""
   profile-opt-level:
-    description: CARGO_PROFILE_RELEASE_OPT_LEVEL (rust-release-profile). Empty = Cargo.toml profile.
+    description: CARGO_PROFILE_RELEASE_OPT_LEVEL. Empty = rust-release-profile preset.
     required: false
-    default: z
+    default: ""
 
 outputs:
   orca-source:

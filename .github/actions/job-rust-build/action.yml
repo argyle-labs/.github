@@ -64,7 +64,7 @@ inputs:
     required: false
     default: "true"
   size-check:
-    description: 'Run plugin-size-check: release-profile bin size vs the newest default-branch build recorded for the PR base branch (same image, rustc, toolkit, profile), else a build of the PR base commit, else the latest release asset; dependency count vs the PR base; one PR comment. Every default-branch push records its build.'
+    description: 'Run plugin-size-check on default-branch pushes (which record their build) and on PRs that change size-budget.toml: release-profile bin size vs the newest default-branch build recorded for the PR base branch (same image, rustc, toolkit, profile), else a build of the PR base commit with the same profile; dependency count vs the PR base; one PR comment. Release assets are never a size baseline here, since they may predate the current profile.'
     required: false
     default: "true"
   sccache-endpoint:
@@ -129,11 +129,16 @@ runs:
       shell: bash
       env:
         ENABLED: ${{ inputs.size-check }}
-        SELECTED: ${{ steps.sel.outputs.selection != '' }}
         RECORD: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: |
         run=false; record=false
-        if [ "$ENABLED" = true ] && { [ "$SELECTED" = true ] || [ "$RECORD" = true ]; }; then run=true; fi
+        budget_changed=false
+        if [ "$ENABLED" = true ] && [ -n "$BASE_SHA" ]; then
+          git rev-parse -q --verify "${BASE_SHA}^{commit}" >/dev/null || git fetch -q --depth 1 origin "$BASE_SHA" || true
+          if ! git diff --quiet "$BASE_SHA" HEAD -- size-budget.toml 2>/dev/null; then budget_changed=true; fi
+        fi
+        if [ "$ENABLED" = true ] && { [ "$RECORD" = true ] || [ "$budget_changed" = true ]; }; then run=true; fi
         if [ "$run" = true ] && [ "$RECORD" = true ]; then record=true; fi
         { echo "run=$run"; echo "record=$record"; } >> "$GITHUB_OUTPUT"
     - name: Write crate hashes
@@ -211,11 +216,6 @@ runs:
     - name: Release profile for size check
       if: ${{ steps.size.outputs.run == 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-release-profile@main
-      with:
-        strip: symbols
-        lto: "true"
-        codegen-units: "1"
-        opt-level: z
     - name: Build release bins for size check
       id: size-bins
       if: ${{ steps.size.outputs.run == 'true' }}
@@ -273,7 +273,7 @@ runs:
         key: ${{ steps.size-key.outputs.key }}
         restore-keys: ${{ steps.size-key.outputs.prefix }}
     # Runs only when no recorded baseline exists; never saved. A UI crate cannot
-    # build its base's ui/dist here, so it falls back to the release baseline.
+    # build its base's ui/dist here, so its size growth goes ungated.
     - name: Build size baseline at the PR base
       id: size-base
       if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' }}
@@ -297,7 +297,7 @@ runs:
         fi
         rm -rf "$DIR"
         if [ "$UI" = true ]; then
-          echo "::warning title=plugin-size-check::no recorded ${GITHUB_BASE_REF} baseline for a UI crate; using the release baseline"
+          echo "::warning title=plugin-size-check::no recorded ${GITHUB_BASE_REF} baseline for a UI crate; size growth is not gated"
           exit 0
         fi
         actions="$GITHUB_ACTION_PATH/.."
@@ -338,7 +338,7 @@ runs:
         DIR: ${{ steps.size-key.outputs.dir }}
       run: |
         rm -rf "$DIR"
-        echo "::warning title=plugin-size-check::building the PR base failed; using the release baseline"
+        echo "::warning title=plugin-size-check::building the PR base failed; size growth is not gated"
     - name: Record size baseline
       if: ${{ steps.size-key.outputs.key != '' && steps.size.outputs.record == 'true' }}
       shell: bash
@@ -387,6 +387,7 @@ runs:
         base-ref: ${{ github.event.pull_request.base.sha }}
         base-dist-dir: ${{ github.event_name == 'pull_request' && steps.size-key.outputs.dir || '' }}
         base-label: ${{ github.event.pull_request.base.ref }}
+        release-baseline: "false"
         pr-number: ${{ github.event.pull_request.number }}
         dist-dir: ${{ steps.size-bins.outputs.dist }}
         bins: ${{ steps.size-bins.outputs.bins }}

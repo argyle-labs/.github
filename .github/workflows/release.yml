@@ -214,15 +214,14 @@ jobs:
           path: .ci
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
 
-      - name: Release size profile
+      - name: Release profile
         id: relprof
-        if: ${{ steps.sel.outputs.skip != 'true' && inputs.asset-profile != 'full' }}
+        if: ${{ steps.sel.outputs.skip != 'true' && (inputs.asset-profile != 'full' || needs.version.outputs.prerelease == 'true') }}
         uses: ./.ci/.github/actions/rust-release-profile
         with:
-          strip: symbols
-          lto: fat
-          codegen-units: "1"
-          opt-level: z
+          preset: ${{ inputs.asset-profile == 'full' && 'none' || 'fast' }}
+          lto: ${{ inputs.asset-profile == 'full' && 'off' || '' }}
+          codegen-units: ${{ inputs.asset-profile == 'full' && '16' || '' }}
 
       - name: Rust setup
         if: steps.sel.outputs.skip != 'true'

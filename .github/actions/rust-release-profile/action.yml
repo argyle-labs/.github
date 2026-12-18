@@ -1,25 +1,35 @@
 name: Rust release profile (shared)
 description: >
-  Opt-in size profile for release builds. Each non-empty input is exported to
-  $GITHUB_ENV as CARGO_PROFILE_RELEASE_* unless the job already set it, so
-  later steps and cache keys see it. All inputs empty = leave the Cargo.toml
-  profile untouched. Run before rust-setup / rust-cache.
+  The one place release builds get their Cargo profile. Exports
+  CARGO_PROFILE_RELEASE_* to $GITHUB_ENV unless the job already set it, so
+  later steps and cache keys see it. preset `fast` (default) fills unset
+  values with opt-level 2, thin LTO, codegen-units 16, strip symbols,
+  panic abort; preset `none` exports only the non-empty inputs and leaves the
+  rest to Cargo.toml. Run before rust-setup / rust-cache.
 
 inputs:
+  preset:
+    description: 'fast = shared plugin release profile for empty inputs; none = empty inputs leave Cargo.toml in charge.'
+    required: false
+    default: fast
   strip:
-    description: CARGO_PROFILE_RELEASE_STRIP (e.g. symbols). Empty = unset.
+    description: CARGO_PROFILE_RELEASE_STRIP. Empty = preset.
     required: false
     default: ""
   lto:
-    description: CARGO_PROFILE_RELEASE_LTO (e.g. fat). Empty = unset.
+    description: CARGO_PROFILE_RELEASE_LTO (thin, fat, off). Empty = preset.
     required: false
     default: ""
   codegen-units:
-    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS (e.g. 1). Empty = unset.
+    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS. Empty = preset.
     required: false
     default: ""
   opt-level:
-    description: CARGO_PROFILE_RELEASE_OPT_LEVEL (e.g. s). Empty = unset.
+    description: CARGO_PROFILE_RELEASE_OPT_LEVEL. Empty = preset.
+    required: false
+    default: ""
+  panic:
+    description: CARGO_PROFILE_RELEASE_PANIC. Empty = preset.
     required: false
     default: ""
 
@@ -34,23 +44,38 @@ runs:
     - id: profile
       shell: bash
       env:
+        PRESET: ${{ inputs.preset }}
         IN_STRIP: ${{ inputs.strip }}
         IN_LTO: ${{ inputs.lto }}
         IN_CGU: ${{ inputs.codegen-units }}
         IN_OPT: ${{ inputs.opt-level }}
+        IN_PANIC: ${{ inputs.panic }}
       run: |
         set -euo pipefail
+        case "$PRESET" in
+          fast)
+            IN_STRIP=${IN_STRIP:-symbols}
+            IN_LTO=${IN_LTO:-thin}
+            IN_CGU=${IN_CGU:-16}
+            IN_OPT=${IN_OPT:-2}
+            IN_PANIC=${IN_PANIC:-abort}
+            ;;
+          none) ;;
+          *) echo "::error title=rust-release-profile::preset '$PRESET' is not fast or none"; exit 1 ;;
+        esac
         strip="${CARGO_PROFILE_RELEASE_STRIP:-$IN_STRIP}"
         lto="${CARGO_PROFILE_RELEASE_LTO:-$IN_LTO}"
         cgu="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-$IN_CGU}"
         opt="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-$IN_OPT}"
+        panic="${CARGO_PROFILE_RELEASE_PANIC:-$IN_PANIC}"
         {
           if [ -n "$strip" ]; then echo "CARGO_PROFILE_RELEASE_STRIP=$strip"; fi
           if [ -n "$lto" ]; then echo "CARGO_PROFILE_RELEASE_LTO=$lto"; fi
           if [ -n "$cgu" ]; then echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$cgu"; fi
           if [ -n "$opt" ]; then echo "CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt"; fi
+          if [ -n "$panic" ]; then echo "CARGO_PROFILE_RELEASE_PANIC=$panic"; fi
         } >> "$GITHUB_ENV"
         key=""
-        if [ -n "$strip$lto$cgu$opt" ]; then key="rp-${strip:-x}-${lto:-x}-${cgu:-x}-${opt:-x}"; fi
+        if [ -n "$strip$lto$cgu$opt$panic" ]; then key="rp-${strip:-x}-${lto:-x}-${cgu:-x}-${opt:-x}-${panic:-x}"; fi
         echo "key=$key" >> "$GITHUB_OUTPUT"
         echo "release profile: ${key:-<Cargo.toml>}"

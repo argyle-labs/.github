@@ -6,8 +6,9 @@ description: >
   tests it when the runner can exec it, and uploads `build-<target>`. Run in
   the `ci-rust` container; checks out the repo itself. Darwin targets use
   job-release-build-macos.
-  rc and stable tags build with the same profile: Cargo.toml's for
-  asset-profile full, otherwise fat LTO, codegen-units 1, opt-level z.
+  Plugins (asset-profile binaries) build with the rust-release-profile fast
+  preset. orca (full) builds stable tags with Cargo.toml's profile and rc tags
+  with LTO off and codegen-units 16.
 
 inputs:
   target:
@@ -25,7 +26,7 @@ inputs:
     required: false
     default: "[]"
   disable-lto-for-rc:
-    description: 'Deprecated no-op; rc builds use the stable profile.'
+    description: 'Deprecated no-op; rc builds of orca always run with LTO off.'
     required: false
     default: "false"
   orca-fetch-token:
@@ -84,13 +85,12 @@ runs:
         fetch-depth: 0
     - name: Release profile
       id: relprof
-      if: ${{ inputs.asset-profile != 'full' }}
+      if: ${{ inputs.asset-profile != 'full' || steps.rel.outputs.prerelease == 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-release-profile@main
       with:
-        strip: symbols
-        lto: fat
-        codegen-units: "1"
-        opt-level: z
+        preset: ${{ inputs.asset-profile == 'full' && 'none' || 'fast' }}
+        lto: ${{ inputs.asset-profile == 'full' && 'off' || '' }}
+        codegen-units: ${{ inputs.asset-profile == 'full' && '16' || '' }}
     - name: Set up Rust (toolchain, sccache)
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:

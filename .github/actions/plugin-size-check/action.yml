@@ -32,6 +32,10 @@ inputs:
     description: 'Directory holding the base build''s binaries (`<bin>-<any>-<target>`); their sizes replace the release asset baseline. Empty = release baseline.'
     required: false
     default: ""
+  release-baseline:
+    description: 'true = a bin missing from `base-dist-dir` falls back to the release asset / `[baseline]`; false = its size growth is not gated (the base must share the build profile).'
+    required: false
+    default: "true"
   base-label:
     description: 'Name of the base build shown in the report.'
     required: false
@@ -84,6 +88,7 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
         BASE_DIST_DIR: ${{ inputs.base-dist-dir }}
         BASE_LABEL: ${{ inputs.base-label }}
+        RELEASE_BASELINE: ${{ inputs.release-baseline }}
         PR_NUMBER: ${{ inputs.pr-number }}
         SIZE_PCT: ${{ inputs.size-pct }}
         WARN_PCT: ${{ inputs.warn-pct }}

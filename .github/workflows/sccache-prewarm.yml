@@ -128,6 +128,10 @@ jobs:
           CXX: ${{ env.SCCACHE_CXX }}
         run: cargo test --workspace --all-features --no-run
 
+      - name: Release profile
+        if: inputs.release_targets != ''
+        uses: argyle-labs/.github/.github/actions/rust-release-profile@main
+
       # Same env as plugin-build's release step: vendored OpenSSL, zig's CC.
       - name: Warm release builds (plugin-build profile)
         if: inputs.release_targets != ''
