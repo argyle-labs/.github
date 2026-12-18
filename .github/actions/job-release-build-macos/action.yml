@@ -47,16 +47,16 @@ runs:
       uses: argyle-labs/.github/.github/actions/release-tag@main
       with:
         tag: ${{ inputs.tag }}
+    - name: Checkout
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
     - name: Release candidate profile
       if: ${{ steps.rel.outputs.prerelease == 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-release-profile@main
       with:
         lto: "off"
         codegen-units: "16"
-    - name: Checkout
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        fetch-depth: 0
     - name: Write release version
       shell: bash
       env:
