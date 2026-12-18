@@ -80,6 +80,11 @@ inputs:
     required: false
     default: ""
 
+outputs:
+  packages:
+    description: 'Cargo package arguments the test archive was built with (empty when nothing was selected); a later cargo invocation passing them and `features` reuses the build.'
+    value: ${{ steps.sel.outputs.packages }}
+
 runs:
   using: composite
   steps:
