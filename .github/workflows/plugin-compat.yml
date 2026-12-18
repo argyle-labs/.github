@@ -19,6 +19,8 @@ name: Plugin compat
 #       CI_PASS_RO_S3_SECRET_KEY: ${{ secrets.CI_PASS_RO_S3_SECRET_KEY }}
 #       CI_PASS_S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
 #       CI_PASS_S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
+#       SCCACHE_COMPAT_RO_S3_ACCESS_KEY: ${{ secrets.SCCACHE_COMPAT_RO_S3_ACCESS_KEY }}
+#       SCCACHE_COMPAT_RO_S3_SECRET_KEY: ${{ secrets.SCCACHE_COMPAT_RO_S3_SECRET_KEY }}
 #
 # The roster is the union of every non-archived argyle-labs repo with the
 # `plugin` topic (the marker orca's plugin catalog discovers by) and
@@ -66,7 +68,12 @@ on:
       max-parallel:
         required: false
         type: number
-        default: 6
+        default: 3
+      build-jobs:
+        description: 'cargo -j for each plugin build and test.'
+        required: false
+        type: number
+        default: 2
     secrets:
       ORCA_FETCH_TOKEN:
         required: true
@@ -81,6 +88,10 @@ on:
       CI_PASS_S3_ACCESS_KEY:
         required: false
       CI_PASS_S3_SECRET_KEY:
+        required: false
+      SCCACHE_COMPAT_RO_S3_ACCESS_KEY:
+        required: false
+      SCCACHE_COMPAT_RO_S3_SECRET_KEY:
         required: false
   workflow_dispatch:
     inputs:
@@ -113,7 +124,12 @@ on:
       max-parallel:
         required: false
         type: number
-        default: 6
+        default: 3
+      build-jobs:
+        description: 'cargo -j for each plugin build and test.'
+        required: false
+        type: number
+        default: 2
 
 env:
   CARGO_REGISTRIES_GITEA_INDEX: sparse+https://gitea.scottkey.me/api/packages/argyle-labs/cargo/
@@ -218,6 +234,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
+      options: --memory=6g --memory-swap=6g --cpus=4
       credentials:
         username: ${{ secrets.CI_REGISTRY_USER }}
         password: ${{ secrets.CI_REGISTRY_TOKEN }}
@@ -267,23 +284,36 @@ jobs:
           git -C plugin add -A
           git -C plugin -c user.name=ci -c user.email=ci@localhost commit -qm "fixture $FIXTURE"
 
-      - name: Pass key
-        id: key
+      - name: Pin (sandboxed)
+        id: pin
         env:
           BASH_ENV: ""
           PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-          VERSION: ${{ needs.discover.outputs.version }}
+          ORCA_VERSION: ${{ needs.discover.outputs.version }}
           PIN: ${{ inputs.pin }}
           ACTIONS: ${{ needs.discover.outputs.actions-sha }}
-          ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
         run: |
           [ "$(id -u)" = 0 ] \
             || { echo "::error::plugin compat runs as root, to drop plugin code to its own user"; exit 1; }
           here=$(git -C .ci rev-parse HEAD)
           [ "$here" = "$ACTIONS" ] \
             || { echo "::error::actions checkout is $here, the workflow resolved $ACTIONS"; exit 1; }
+          echo "sha=$(git -C plugin rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/build.sh "$PWD/plugin" - pin || true
+
+      - name: Pass key
+        id: key
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          PIN: ${{ inputs.pin }}
+          ACTIONS: ${{ needs.discover.outputs.actions-sha }}
+          ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
+          SHA: ${{ steps.pin.outputs.sha }}
+        run: |
           . .ci/.github/actions/job-plugin-compat/sandbox.sh
-          sha=$(git -C plugin rev-parse HEAD)
+          sha=$SHA
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no plugin commit sha"; exit 1; }
           toolchain=""
           for f in plugin/rust-toolchain.toml plugin/rust-toolchain; do
             if [ -e "$f" ] || [ -L "$f" ]; then
@@ -293,9 +323,57 @@ jobs:
           done
           [ -n "$toolchain" ] || toolchain=$(cd / && rustc --version)
           toolchain=$(printf '%s' "$toolchain" | sha256sum | cut -d' ' -f1)
-          hash=$(printf '%s|%s|%s|%s|%s|%s' "$sha" "$VERSION" "$PIN" "$ORCA_SHA256" "$ACTIONS" "$toolchain" \
+          api=none closure=none
+          if [ -e plugin/Cargo.lock ] || [ -L plugin/Cargo.lock ]; then
+            lock=$(safe_read plugin/Cargo.lock 8388608) || { echo "::error::plugin/Cargo.lock is not a regular file under 8 MiB"; exit 1; }
+            resolved=$(SRC="$CARGO_REGISTRIES_GITEA_INDEX" perl -e '
+              local $/; my $t = <STDIN>; my @all;
+              for my $b (split /^\[\[package\]\]\s*$/m, $t) {
+                my ($n) = $b =~ /^name = "([^"]+)"/m or next;
+                my ($v) = $b =~ /^version = "([^"]+)"/m;
+                my ($s) = $b =~ /^source = "([^"]+)"/m;
+                my ($c) = $b =~ /^checksum = "([^"]+)"/m;
+                my @d = $b =~ /^dependencies = \[(.*?)^\]/ms ? ($1 =~ /"([^"]+)"/g) : ();
+                push @all, { n => $n, v => $v, s => $s // "", c => $c // "", d => \@d };
+              }
+              my ($root) = grep { $_->{n} eq "orca-plugin-toolkit" && $_->{s} eq $ENV{SRC} } @all;
+              exit 0 unless $root;
+              my %seen; my @q = ($root);
+              while (my $p = shift @q) {
+                next if $seen{$p}++;
+                for my $d (@{ $p->{d} }) {
+                  my ($dn, $dv, $ds) = $d =~ /^(\S+)(?: (\S+))?(?: \((.*)\))?$/;
+                  push @q, grep { $_->{n} eq $dn && (!defined $dv || $_->{v} eq $dv) && (!defined $ds || $_->{s} eq $ds) } @all;
+                }
+              }
+              print "$root->{v}\n";
+              print join("\n", sort map { "$_->{n} $_->{v} $_->{s} $_->{c}" } grep { $seen{$_} } @all), "\n";
+            ' <<< "$lock")
+            if [ -n "$resolved" ]; then
+              toolkit=${resolved%%$'\n'*}
+              closure=$(printf '%s' "${resolved#*$'\n'}" | sha256sum | cut -d' ' -f1)
+              [[ "$toolkit" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "::error::bad orca-plugin-toolkit version $(quoted "$toolkit")"; exit 1; }
+              index=${CARGO_REGISTRIES_GITEA_INDEX#sparse+}
+              index=${index%/}
+              entry=$(curl -fsSL --retry 3 "$index/or/ca/orca-plugin-toolkit" | jq -cS --arg v "$toolkit" 'select(.vers == $v)')
+              [ -n "$entry" ] || { echo "::error::orca-plugin-toolkit $toolkit is not in the registry index"; exit 1; }
+              features=$(jq -cS '(.features // {}) + (.features2 // {})' <<< "$entry")
+              cksum=$(jq -r .cksum <<< "$entry")
+              dl=$(curl -fsSL --retry 3 "$index/config.json" | jq -r .dl)
+              crate=$(mktemp -d)
+              curl -fsSL --retry 3 -o "$crate/toolkit.crate" "$dl/orca-plugin-toolkit/$toolkit/download"
+              got=$(sha256sum "$crate/toolkit.crate" | cut -d' ' -f1)
+              [ "$got" = "$cksum" ] || { echo "::error::orca-plugin-toolkit $toolkit is $got, the index says $cksum"; exit 1; }
+              tar -xzf "$crate/toolkit.crate" -C "$crate"
+              src=$(cd "$crate/orca-plugin-toolkit-$toolkit" && find src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+              rm -rf "$crate"
+              api=$(printf '%s\n%s' "$features" "$src" | sha256sum | cut -d' ' -f1)
+              echo "orca-plugin-toolkit $toolkit api $api closure $closure"
+            fi
+          fi
+          hash=$(printf '%s|%s|%s|%s|%s|%s|%s' "$sha" "$api" "$closure" "$ORCA_SHA256" "$PIN" "$ACTIONS" "$toolchain" \
             | sha256sum | cut -d' ' -f1)
-          printf 'sha=%s\ntoolchain=%s\nhash=%s\n' "$sha" "$toolchain" "$hash" >> "$GITHUB_OUTPUT"
+          printf 'sha=%s\ntoolchain=%s\napi=%s\nclosure=%s\nhash=%s\n' "$sha" "$toolchain" "$api" "$closure" "$hash" >> "$GITHUB_OUTPUT"
 
       - name: Pass cache
         id: pass
@@ -320,6 +398,11 @@ jobs:
           PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ORCA_VERSION: ${{ needs.discover.outputs.version }}
           PIN: ${{ inputs.pin }}
+          PINNED: ${{ steps.pin.outputs.pin || 'fail' }}
+          BUILD_JOBS: ${{ inputs.build-jobs }}
+          SCCACHE_ENDPOINT: ${{ vars.SCCACHE_ENDPOINT }}
+          SCCACHE_KEY: ${{ secrets.SCCACHE_COMPAT_RO_S3_ACCESS_KEY }}
+          SCCACHE_SECRET: ${{ secrets.SCCACHE_COMPAT_RO_S3_SECRET_KEY }}
         run: |
           install -d -m 0755 -o root -g root compat-out
           out=$(mktemp -d "$PWD/compat-out/bins.XXXXXX")
@@ -365,6 +448,8 @@ jobs:
           ID: ${{ matrix.leg.id }}
           SHA: ${{ steps.key.outputs.sha }}
           TOOLCHAIN: ${{ steps.key.outputs.toolchain }}
+          API: ${{ steps.key.outputs.api }}
+          CLOSURE: ${{ steps.key.outputs.closure }}
           HASH: ${{ steps.key.outputs.hash }}
           ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
           HIT: ${{ steps.pass.outputs.hit }}
@@ -378,9 +463,9 @@ jobs:
           bins='[]'
           [ "$BUILD" != pass ] || bins=$(jq -c . "$OUT/bins.json")
           install -d -m 0755 -o root -g root compat-row
-          jq -n --arg entry "$ENTRY" --arg id "$ID" --arg sha "$SHA" --arg toolchain "$TOOLCHAIN" --arg hash "$HASH" \
+          jq -n --arg entry "$ENTRY" --arg id "$ID" --arg sha "$SHA" --arg toolchain "$TOOLCHAIN" --arg api "$API" --arg closure "$CLOSURE" --arg hash "$HASH" \
             --arg orca_sha256 "$ORCA_SHA256" --arg build "$BUILD" --arg test "$TEST" --argjson bins "$bins" \
-            '{entry: $entry, id: $id, sha: $sha, toolchain: $toolchain, hash: $hash, orca_sha256: $orca_sha256,
+            '{entry: $entry, id: $id, sha: $sha, toolchain: $toolchain, api: $api, closure: $closure, hash: $hash, orca_sha256: $orca_sha256,
               build: $build, test: $test, bins: $bins}' > compat-row/row.json
           cat compat-row/row.json
 
@@ -404,6 +489,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ${{ vars.CI_REGISTRY || 'gitea.scottkey.me' }}/argyle-labs/ci-rust:1.95.0
+      options: --memory=6g --memory-swap=6g --cpus=4
       credentials:
         username: ${{ secrets.CI_REGISTRY_USER }}
         password: ${{ secrets.CI_REGISTRY_TOKEN }}
