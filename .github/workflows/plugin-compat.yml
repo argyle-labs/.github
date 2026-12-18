@@ -19,6 +19,8 @@ name: Plugin compat
 #       CI_PASS_RO_S3_SECRET_KEY: ${{ secrets.CI_PASS_RO_S3_SECRET_KEY }}
 #       CI_PASS_S3_ACCESS_KEY: ${{ secrets.CI_PASS_S3_ACCESS_KEY }}
 #       CI_PASS_S3_SECRET_KEY: ${{ secrets.CI_PASS_S3_SECRET_KEY }}
+#       SCCACHE_RO_S3_ACCESS_KEY: ${{ secrets.SCCACHE_RO_S3_ACCESS_KEY }}
+#       SCCACHE_RO_S3_SECRET_KEY: ${{ secrets.SCCACHE_RO_S3_SECRET_KEY }}
 #
 # The roster is the union of every non-archived argyle-labs repo with the
 # `plugin` topic (the marker orca's plugin catalog discovers by) and
@@ -66,7 +68,12 @@ on:
       max-parallel:
         required: false
         type: number
-        default: 6
+        default: 3
+      build-jobs:
+        description: 'cargo -j for each plugin build and test.'
+        required: false
+        type: number
+        default: 2
     secrets:
       ORCA_FETCH_TOKEN:
         required: true
@@ -81,6 +88,10 @@ on:
       CI_PASS_S3_ACCESS_KEY:
         required: false
       CI_PASS_S3_SECRET_KEY:
+        required: false
+      SCCACHE_RO_S3_ACCESS_KEY:
+        required: false
+      SCCACHE_RO_S3_SECRET_KEY:
         required: false
   workflow_dispatch:
     inputs:
@@ -113,7 +124,12 @@ on:
       max-parallel:
         required: false
         type: number
-        default: 6
+        default: 3
+      build-jobs:
+        description: 'cargo -j for each plugin build and test.'
+        required: false
+        type: number
+        default: 2
 
 env:
   CARGO_REGISTRIES_GITEA_INDEX: sparse+https://gitea.scottkey.me/api/packages/argyle-labs/cargo/
@@ -275,7 +291,6 @@ jobs:
           VERSION: ${{ needs.discover.outputs.version }}
           PIN: ${{ inputs.pin }}
           ACTIONS: ${{ needs.discover.outputs.actions-sha }}
-          ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
         run: |
           [ "$(id -u)" = 0 ] \
             || { echo "::error::plugin compat runs as root, to drop plugin code to its own user"; exit 1; }
@@ -293,9 +308,34 @@ jobs:
           done
           [ -n "$toolchain" ] || toolchain=$(cd / && rustc --version)
           toolchain=$(printf '%s' "$toolchain" | sha256sum | cut -d' ' -f1)
-          hash=$(printf '%s|%s|%s|%s|%s|%s' "$sha" "$VERSION" "$PIN" "$ORCA_SHA256" "$ACTIONS" "$toolchain" \
+          toolkit=$VERSION
+          if [ "$PIN" != true ]; then
+            toolkit=""
+            if [ -e plugin/Cargo.lock ] || [ -L plugin/Cargo.lock ]; then
+              toolkit=$(safe_read plugin/Cargo.lock 8388608 \
+                | awk '/^\[\[package\]\]/ { n = "" } /^name = / { n = $3 } n == "\"orca-plugin-toolkit\"" && /^version = / { gsub(/"/, "", $3); print $3; exit }') \
+                || { echo "::error::plugin/Cargo.lock is not a regular file under 8 MiB"; exit 1; }
+            fi
+          fi
+          api=none
+          if [ -n "$toolkit" ]; then
+            [[ "$toolkit" =~ ^[0-9A-Za-z.+-]+$ ]] || { echo "::error::bad orca-plugin-toolkit version $(quoted "$toolkit")"; exit 1; }
+            index=${CARGO_REGISTRIES_GITEA_INDEX#sparse+}
+            index=${index%/}
+            features=$(curl -fsSL --retry 3 "$index/or/ca/orca-plugin-toolkit" \
+              | jq -cS --arg v "$toolkit" 'select(.vers == $v) | (.features // {}) + (.features2 // {})')
+            [ -n "$features" ] || { echo "::error::orca-plugin-toolkit $toolkit is not in the registry index"; exit 1; }
+            dl=$(curl -fsSL --retry 3 "$index/config.json" | jq -r .dl)
+            crate=$(mktemp -d)
+            curl -fsSL --retry 3 "$dl/orca-plugin-toolkit/$toolkit/download" | tar -xz -C "$crate"
+            src=$(cd "$crate/orca-plugin-toolkit-$toolkit" && find src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+            rm -rf "$crate"
+            api=$(printf '%s\n%s' "$features" "$src" | sha256sum | cut -d' ' -f1)
+            echo "orca-plugin-toolkit $toolkit api $api"
+          fi
+          hash=$(printf '%s|%s|%s|%s|%s' "$sha" "$api" "$PIN" "$ACTIONS" "$toolchain" \
             | sha256sum | cut -d' ' -f1)
-          printf 'sha=%s\ntoolchain=%s\nhash=%s\n' "$sha" "$toolchain" "$hash" >> "$GITHUB_OUTPUT"
+          printf 'sha=%s\ntoolchain=%s\napi=%s\nhash=%s\n' "$sha" "$toolchain" "$api" "$hash" >> "$GITHUB_OUTPUT"
 
       - name: Pass cache
         id: pass
@@ -320,6 +360,10 @@ jobs:
           PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ORCA_VERSION: ${{ needs.discover.outputs.version }}
           PIN: ${{ inputs.pin }}
+          BUILD_JOBS: ${{ inputs.build-jobs }}
+          SCCACHE_ENDPOINT: ${{ vars.SCCACHE_ENDPOINT }}
+          SCCACHE_KEY: ${{ secrets.SCCACHE_RO_S3_ACCESS_KEY }}
+          SCCACHE_SECRET: ${{ secrets.SCCACHE_RO_S3_SECRET_KEY }}
         run: |
           install -d -m 0755 -o root -g root compat-out
           out=$(mktemp -d "$PWD/compat-out/bins.XXXXXX")
@@ -365,6 +409,7 @@ jobs:
           ID: ${{ matrix.leg.id }}
           SHA: ${{ steps.key.outputs.sha }}
           TOOLCHAIN: ${{ steps.key.outputs.toolchain }}
+          API: ${{ steps.key.outputs.api }}
           HASH: ${{ steps.key.outputs.hash }}
           ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
           HIT: ${{ steps.pass.outputs.hit }}
@@ -378,9 +423,9 @@ jobs:
           bins='[]'
           [ "$BUILD" != pass ] || bins=$(jq -c . "$OUT/bins.json")
           install -d -m 0755 -o root -g root compat-row
-          jq -n --arg entry "$ENTRY" --arg id "$ID" --arg sha "$SHA" --arg toolchain "$TOOLCHAIN" --arg hash "$HASH" \
+          jq -n --arg entry "$ENTRY" --arg id "$ID" --arg sha "$SHA" --arg toolchain "$TOOLCHAIN" --arg api "$API" --arg hash "$HASH" \
             --arg orca_sha256 "$ORCA_SHA256" --arg build "$BUILD" --arg test "$TEST" --argjson bins "$bins" \
-            '{entry: $entry, id: $id, sha: $sha, toolchain: $toolchain, hash: $hash, orca_sha256: $orca_sha256,
+            '{entry: $entry, id: $id, sha: $sha, toolchain: $toolchain, api: $api, hash: $hash, orca_sha256: $orca_sha256,
               build: $build, test: $test, bins: $bins}' > compat-row/row.json
           cat compat-row/row.json
 

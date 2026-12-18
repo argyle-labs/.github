@@ -15,6 +15,21 @@ plug_user() {
   /usr/bin/install -d -m 0700 -o "$PLUG" -g "$PLUG" "$PLUG_HOME" "$PLUG_HOME/tmp" "$PLUG_HOME/.cargo"
 }
 
+seed_cargo_home() {
+  [ -d "$PLUG_HOME/.cargo/registry" ] || /usr/bin/cp -a /usr/local/cargo/registry "$PLUG_HOME/.cargo/registry"
+  /usr/bin/chown -RhP "$PLUG:$PLUG" "$PLUG_HOME/.cargo"
+}
+
+cache_sandbox() {
+  if [ -n "${SCCACHE_ENDPOINT:-}" ] && [ -n "${SCCACHE_KEY:-}" ]; then
+    set -- RUSTC_WRAPPER=/usr/local/bin/sccache SCCACHE_BUCKET=sccache SCCACHE_ENDPOINT="$SCCACHE_ENDPOINT" \
+      SCCACHE_S3_USE_SSL=false SCCACHE_REGION="${SCCACHE_REGION:-garage}" SCCACHE_SERVER_PORT=4227 \
+      SCCACHE_IDLE_TIMEOUT=0 SCCACHE_IGNORE_SERVER_IO_ERROR=1 \
+      AWS_ACCESS_KEY_ID="$SCCACHE_KEY" AWS_SECRET_ACCESS_KEY="${SCCACHE_SECRET:-}" "$@"
+  fi
+  sandbox "$@"
+}
+
 # Plugin code runs with only these variables: no secrets, no GITHUB_*, no
 # RUNNER_TEMP. Leading KEY=VALUE arguments are added to them.
 sandbox() {

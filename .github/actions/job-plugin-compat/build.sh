@@ -16,6 +16,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 jq() { /usr/bin/jq "$@"; }
 build=skip test=skip
 max_bin=$((512 * 1024 * 1024))
+jobs=${BUILD_JOBS:-2}
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "::error::BUILD_JOBS is not a positive integer: $(quoted "$jobs")"; exit 1; }
 
 plug_log=$(/usr/bin/mktemp -d)/plug.log
 
@@ -36,9 +38,16 @@ phase() {
 
 in_plugin() { (cd "$plugin" && sandbox "$@" < /dev/null); }
 
-build_plugin() {
-  in_plugin /bin/bash -c 'set -e; if [ -f ui/package.json ]; then (cd ui && npm ci && npm run build); fi; cargo build --release'
+cargo_phase() {
+  (cd "$plugin" && cache_sandbox JOBS="$jobs" /bin/bash -c \
+    "rc=0; $1 || rc=\$?; [ -z \"\$RUSTC_WRAPPER\" ] || sccache --show-stats; exit \$rc" < /dev/null)
 }
+
+build_plugin() {
+  cargo_phase "(set -e; if [ -f ui/package.json ]; then (cd ui && npm ci && npm run build); fi; cargo build --release -j \"\$JOBS\")"
+}
+
+test_plugin() { cargo_phase "cargo test --release -j \"\$JOBS\""; }
 
 metadata() {
   in_plugin /usr/bin/timeout -k 5 300 cargo metadata --no-deps --format-version 1 > "$out/metadata.json"
@@ -74,6 +83,7 @@ collect() {
 }
 
 plug_user
+seed_cargo_home
 reap
 /usr/bin/chown -RhP "$PLUG:$PLUG" "$plugin"
 harden "$plugin"
@@ -83,7 +93,7 @@ if phase pin in_plugin PIN="$PIN" VERSION="$ORCA_VERSION" /bin/bash "$here/prepa
   && phase metadata metadata \
   && collect; then
   build=pass
-  if phase test in_plugin cargo test; then test=pass; else test=fail; fi
+  if phase test test_plugin; then test=pass; else test=fail; fi
 else
   build=fail
   /usr/bin/rm -f "$out"/*

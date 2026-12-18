@@ -144,6 +144,25 @@ jobs:
             CARGO_BUILD_TARGET="$t" RUSTFLAGS="$flags" "${builder[@]}" --release --target "$t"
           done
 
+      - name: Warm plugin-compat build (sandbox profile)
+        env:
+          SCCACHE_KEY: ${{ secrets.SCCACHE_S3_ACCESS_KEY }}
+          SCCACHE_SECRET: ${{ secrets.SCCACHE_S3_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          . .github/actions/job-plugin-compat/sandbox.sh
+          plug_user
+          seed_cargo_home
+          dir=$(mktemp -d /tmp/warm-compat.XXXXXX)
+          cp -R warm-plugin/Cargo.toml warm-plugin/Cargo.lock warm-plugin/src "$dir"
+          chown -R "$PLUG:$PLUG" "$dir"
+          cd "$dir"
+          rc=0
+          cache_sandbox /usr/local/cargo/bin/cargo build --release -j 2 < /dev/null || rc=$?
+          [ "$rc" != 0 ] || cache_sandbox /usr/local/cargo/bin/cargo test --release -j 2 < /dev/null || rc=$?
+          cache_sandbox /usr/local/bin/sccache --show-stats < /dev/null || true
+          exit "$rc"
+
       - name: sccache summary
         if: ${{ !cancelled() }}
         env:

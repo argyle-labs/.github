@@ -77,8 +77,8 @@ for leg in "${legs[@]}"; do
     broken+=("$entry")
     continue
   fi
-  IFS=$'\x1f' read -r sha toolchain hash orca build test < <(jq -r \
-    '[.sha, .toolchain, .hash, .orca_sha256, .build, .test] | map(tostring | gsub("[^A-Za-z0-9]"; "?")) | join("\u001f")' <<< "$b")
+  IFS=$'\x1f' read -r sha toolchain api hash orca build test < <(jq -r \
+    '[.sha, .toolchain, .api, .hash, .orca_sha256, .build, .test] | map(tostring | gsub("[^A-Za-z0-9]"; "?")) | join("\u001f")' <<< "$b")
   handshake=$(jq -r '.handshake | tostring | gsub("[^A-Za-z0-9]"; "?")' <<< "$h")
   echo "| $repo | $ref \`${sha:0:8}\` | $build | $test | $handshake |" | tee -a "$GITHUB_STEP_SUMMARY"
   if [ "$build/$test/$handshake" = pass/pass/pass ]; then
@@ -90,7 +90,7 @@ for leg in "${legs[@]}"; do
   fi
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$entry reports no commit sha"; broken+=("$entry"); continue; }
   [ "$orca" = "$ORCA_SHA256" ] || { echo "::error::$entry ran against orca $orca, not $ORCA_SHA256"; broken+=("$entry"); continue; }
-  want=$(printf '%s|%s|%s|%s|%s|%s' "$sha" "$VERSION" "$PIN" "$orca" "$actions" "$toolchain" | sha256sum | cut -d' ' -f1)
+  want=$(printf '%s|%s|%s|%s|%s' "$sha" "$api" "$PIN" "$actions" "$toolchain" | sha256sum | cut -d' ' -f1)
   [ "$hash" = "$want" ] || { echo "::error::$entry pass key does not re-derive"; broken+=("$entry"); continue; }
   if [ "$state" = cached ]; then
     [ -n "$base" ] || { echo "::error::$entry reports cached but there are no pass-marker credentials to confirm it"; broken+=("$entry"); continue; }
