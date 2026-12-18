@@ -51,6 +51,16 @@ RUN set -eux; \
             --exclude='*/CHANGELOG.md' --exclude='*/README.md' --exclude='*/LICENSE'; \
     node --version; npm --version
 
+# Playwright Chromium + its OS deps for UI journey jobs. PLAYWRIGHT_VERSION must
+# equal the consuming repo's locked @playwright/test; jobs compare it against
+# /usr/local/share/ci-playwright-version and fail on drift.
+ARG PLAYWRIGHT_VERSION=1.63.0
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN set -eux; \
+    npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium; \
+    rm -rf /var/lib/apt/lists/* /root/.npm; \
+    echo "${PLAYWRIGHT_VERSION}" > /usr/local/share/ci-playwright-version
+
 # Toolchain components (match orca/rust-toolchain.toml) + every Linux target the
 # release matrix builds. `rust:<ver>` already carries the pinned rustc/cargo.
 RUN set -eux; \
