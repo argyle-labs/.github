@@ -298,6 +298,7 @@ jobs:
           here=$(git -C .ci rev-parse HEAD)
           [ "$here" = "$ACTIONS" ] \
             || { echo "::error::actions checkout is $here, the workflow resolved $ACTIONS"; exit 1; }
+          echo "sha=$(git -C plugin rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           /bin/bash --noprofile --norc .ci/.github/actions/job-plugin-compat/build.sh "$PWD/plugin" - pin || true
 
       - name: Pass key
@@ -308,8 +309,11 @@ jobs:
           PIN: ${{ inputs.pin }}
           ACTIONS: ${{ needs.discover.outputs.actions-sha }}
           ORCA_SHA256: ${{ needs.discover.outputs.orca-sha256 }}
+          SHA: ${{ steps.pin.outputs.sha }}
         run: |
           . .ci/.github/actions/job-plugin-compat/sandbox.sh
+          sha=$SHA
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no plugin commit sha"; exit 1; }
           sha=$(git -C plugin rev-parse HEAD)
           toolchain=""
           for f in plugin/rust-toolchain.toml plugin/rust-toolchain; do
