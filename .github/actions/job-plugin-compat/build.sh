@@ -50,13 +50,14 @@ build_plugin() {
 test_plugin() { cargo_phase "cargo test --release -j \"\$JOBS\""; }
 
 sccache_errors() {
-  local log=$PLUG_HOME/tmp/sccache-error.log n
+  local log=$PLUG_HOME/tmp/sccache-error.log text n
   [ -e "$log" ] || [ -L "$log" ] || return 0
-  n=$(safe_read "$log" 1048576 | /usr/bin/wc -l) || { echo "::warning title=sccache errors::the sccache error log is not a regular file under 1 MiB"; return 0; }
-  [ "$n" -gt 0 ] || return 0
-  echo "::warning title=sccache errors::$n lines in the sccache error log of the $1 phase"
-  safe_read "$log" 1048576 | /usr/bin/tail -n 20 | plug_output
+  text=$(safe_read "$log" 1048576) || { echo "::warning title=sccache errors::the sccache error log is not a regular file under 1 MiB"; return 0; }
   /usr/bin/rm -f -- "$log"
+  n=$(LC_ALL=C /usr/bin/grep -Eic 'at (read|stat|list)|InvalidAccessKeyId|SignatureDoesNotMatch|NoSuchBucket|Unauthorized|connect|dns|timed? ?out|unreachable' <<< "$text") || true
+  [ "${n:-0}" -gt 0 ] || return 0
+  echo "::warning title=sccache errors::$n read, auth or endpoint error lines in the sccache error log of the $1 phase"
+  /usr/bin/tail -n 20 <<< "$text" | plug_output
 }
 
 metadata() {
