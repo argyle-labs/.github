@@ -15,6 +15,21 @@ plug_user() {
   /usr/bin/install -d -m 0700 -o "$PLUG" -g "$PLUG" "$PLUG_HOME" "$PLUG_HOME/tmp" "$PLUG_HOME/.cargo"
 }
 
+seed_cargo_home() {
+  [ -d "$PLUG_HOME/.cargo/registry" ] || /usr/bin/cp -a /usr/local/cargo/registry "$PLUG_HOME/.cargo/registry"
+  /usr/bin/chown -RhP "$PLUG:$PLUG" "$PLUG_HOME/.cargo"
+}
+
+cache_sandbox() {
+  if [ -n "${SCCACHE_ENDPOINT:-}" ] && [ -n "${SCCACHE_KEY:-}" ]; then
+    set -- RUSTC_WRAPPER=/usr/local/bin/sccache SCCACHE_BUCKET=sccache-plugin-compat SCCACHE_ENDPOINT="$SCCACHE_ENDPOINT" \
+      SCCACHE_S3_USE_SSL=false SCCACHE_REGION="${SCCACHE_REGION:-garage}" SCCACHE_SERVER_PORT=4227 \
+      SCCACHE_IDLE_TIMEOUT=0 SCCACHE_IGNORE_SERVER_IO_ERROR=1 SCCACHE_ERROR_LOG="$PLUG_HOME/tmp/sccache-error.log" \
+      AWS_ACCESS_KEY_ID="$SCCACHE_KEY" AWS_SECRET_ACCESS_KEY="${SCCACHE_SECRET:-}" "$@"
+  fi
+  sandbox "$@"
+}
+
 # Plugin code runs with only these variables: no secrets, no GITHUB_*, no
 # RUNNER_TEMP. Leading KEY=VALUE arguments are added to them.
 sandbox() {
@@ -30,6 +45,9 @@ sandbox() {
       CARGO_TERM_COLOR=always CARGO_INCREMENTAL=0 CARGO_NET_RETRY=10 CARGO_NET_GIT_FETCH_WITH_CLI=true \
       CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=60 \
       CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 RUSTC_WRAPPER= \
+      CARGO_PROFILE_RELEASE_PANIC=unwind CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+      CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=none \
+      CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true RUST_TEST_THREADS=2 \
       ${extra[@]+"${extra[@]}"} "$@"
 }
 
