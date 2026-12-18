@@ -1,0 +1,11 @@
+name: Mirror sync
+
+on:
+  push:
+
+jobs:
+  sync:
+    uses: argyle-labs/.github/.github/workflows/mirror-sync.yml@main
+    with:
+      only_repo: ${{ github.repository }}
+    secrets: inherit

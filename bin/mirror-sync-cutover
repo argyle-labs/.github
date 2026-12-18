@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Disables (deletes) every GitHub push mirror on Gitea so mirror-sync becomes
+# the only writer. Prints the plan unless --execute is given; saves the mirror
+# list first so it can be recreated.
+set -euo pipefail
+
+: "${GITEA_TOKEN:?}"
+GITEA_HOST="${GITEA_HOST:-gitea.scottkey.me}"
+API="https://$GITEA_HOST/api/v1"
+EXECUTE=0; [ "${1:-}" = --execute ] && EXECUTE=1
+BACKUP="${BACKUP:-push-mirrors-$(date -u +%Y%m%dT%H%M%SZ).json}"
+
+gitea() { curl -fsS -H "Authorization: token $GITEA_TOKEN" "$@"; }
+
+rows=()
+page=1
+while :; do
+  names=$(gitea "$API/repos/search?limit=50&page=$page" | jq -r '.data[] | select(.mirror | not) | .full_name')
+  [ -z "$names" ] && break
+  while IFS= read -r r; do
+    while IFS= read -r m; do
+      [ -n "$m" ] && rows+=("$m")
+    done < <(gitea "$API/repos/$r/push_mirrors" | jq -c --arg r "$r" \
+      '.[]? | select(.remote_address | test("^https://github\\.com/"))
+       | {repo:$r, remote_name, remote_address, interval, sync_on_commit}')
+  done <<< "$names"
+  page=$((page+1))
+done
+
+printf '%s\n' "${rows[@]}" | jq -s . > "$BACKUP"
+echo "${#rows[@]} GitHub push mirror(s); list saved to $BACKUP"
+for m in "${rows[@]}"; do
+  repo=$(jq -r .repo <<< "$m"); name=$(jq -r .remote_name <<< "$m"); addr=$(jq -r .remote_address <<< "$m")
+  if [ "$EXECUTE" = 1 ]; then
+    gitea -X DELETE "$API/repos/$repo/push_mirrors/$name" >/dev/null
+    echo "deleted $repo -> $addr"
+  else
+    echo "would delete $repo -> $addr"
+  fi
+done
