@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Recreates the push mirrors saved by bin/mirror-sync-cutover. Usage:
+#   GITEA_TOKEN=... GH_TOKEN=... bin/mirror-sync-restore <backup.json> [--repo owner/name] [--execute]
+# GH_TOKEN is sent to Gitea as the mirror's password and is never stored here.
+# Prints the plan unless --execute is given.
+set -euo pipefail
+
+: "${GITEA_TOKEN:?}"
+GITEA_HOST="${GITEA_HOST:-gitea.scottkey.me}"
+API="https://$GITEA_HOST/api/v1"
+BACKUP="${1:?backup json}"; shift
+ONLY=""; EXECUTE=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --repo) ONLY="$2"; shift 2 ;;
+    --execute) EXECUTE=1; shift ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[ "$EXECUTE" = 1 ] && : "${GH_TOKEN:?}"
+
+jq -c --arg only "$ONLY" '.[] | select($only == "" or .repo == $only)' "$BACKUP" | while IFS= read -r m; do
+  repo=$(jq -r .repo <<< "$m"); addr=$(jq -r .remote_address <<< "$m")
+  if [ "$EXECUTE" = 1 ]; then
+    GH_TOKEN="$GH_TOKEN" jq -n --argjson m "$m" \
+      '{remote_address:$m.remote_address, remote_username:"x-access-token", remote_password:$ENV.GH_TOKEN,
+        interval:$m.interval, sync_on_commit:$m.sync_on_commit}' \
+      | curl -fsS -H "Authorization: token $GITEA_TOKEN" -H 'Content-Type: application/json' \
+          -X POST "$API/repos/$repo/push_mirrors" -d @- >/dev/null
+    echo "restored $repo -> $addr"
+  else
+    echo "would restore $repo -> $addr"
+  fi
+done

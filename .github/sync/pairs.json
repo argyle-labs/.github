@@ -1,0 +1,239 @@
+{
+  "pairs": [
+    {
+      "gitea": "argyle-labs/.github",
+      "github": "argyle-labs/.github"
+    },
+    {
+      "gitea": "argyle-labs/adguard",
+      "github": "argyle-labs/adguard"
+    },
+    {
+      "gitea": "argyle-labs/agents",
+      "github": "argyle-labs/agents"
+    },
+    {
+      "gitea": "argyle-labs/arr",
+      "github": "argyle-labs/arr"
+    },
+    {
+      "gitea": "argyle-labs/audiobookshelf",
+      "github": "argyle-labs/audiobookshelf"
+    },
+    {
+      "gitea": "argyle-labs/bazarr",
+      "github": "argyle-labs/bazarr"
+    },
+    {
+      "gitea": "argyle-labs/beaver",
+      "github": "argyle-labs/beaver"
+    },
+    {
+      "gitea": "argyle-labs/caddy",
+      "github": "argyle-labs/caddy"
+    },
+    {
+      "gitea": "argyle-labs/calibre-web",
+      "github": "argyle-labs/calibre-web"
+    },
+    {
+      "gitea": "argyle-labs/docker",
+      "github": "argyle-labs/docker"
+    },
+    {
+      "gitea": "argyle-labs/dockge",
+      "github": "argyle-labs/dockge"
+    },
+    {
+      "gitea": "argyle-labs/gitea",
+      "github": "argyle-labs/gitea"
+    },
+    {
+      "gitea": "argyle-labs/homeassistant",
+      "github": "argyle-labs/homeassistant"
+    },
+    {
+      "gitea": "argyle-labs/immich",
+      "github": "argyle-labs/immich"
+    },
+    {
+      "gitea": "argyle-labs/jellyfin",
+      "github": "argyle-labs/jellyfin"
+    },
+    {
+      "gitea": "argyle-labs/jellyplex-watched",
+      "github": "argyle-labs/jellyplex-watched"
+    },
+    {
+      "gitea": "argyle-labs/kapowarr",
+      "github": "argyle-labs/kapowarr"
+    },
+    {
+      "gitea": "argyle-labs/kavita",
+      "github": "argyle-labs/kavita"
+    },
+    {
+      "gitea": "argyle-labs/komga",
+      "github": "argyle-labs/komga"
+    },
+    {
+      "gitea": "argyle-labs/lazylibrarian",
+      "github": "argyle-labs/lazylibrarian"
+    },
+    {
+      "gitea": "argyle-labs/libation",
+      "github": "argyle-labs/libation"
+    },
+    {
+      "gitea": "argyle-labs/lmstudio",
+      "github": "argyle-labs/lmstudio"
+    },
+    {
+      "gitea": "argyle-labs/mcp",
+      "github": "argyle-labs/mcp"
+    },
+    {
+      "gitea": "argyle-labs/mikrotik",
+      "github": "argyle-labs/mikrotik"
+    },
+    {
+      "gitea": "argyle-labs/mqtt",
+      "github": "argyle-labs/mqtt"
+    },
+    {
+      "gitea": "argyle-labs/mylar3",
+      "github": "argyle-labs/mylar3"
+    },
+    {
+      "gitea": "argyle-labs/navidrome",
+      "github": "argyle-labs/navidrome"
+    },
+    {
+      "gitea": "argyle-labs/nfs",
+      "github": "argyle-labs/nfs"
+    },
+    {
+      "gitea": "argyle-labs/ntfy",
+      "github": "argyle-labs/ntfy"
+    },
+    {
+      "gitea": "argyle-labs/nut",
+      "github": "argyle-labs/nut"
+    },
+    {
+      "gitea": "argyle-labs/ollama",
+      "github": "argyle-labs/ollama"
+    },
+    {
+      "gitea": "argyle-labs/openvpn",
+      "github": "argyle-labs/openvpn"
+    },
+    {
+      "gitea": "argyle-labs/opnsense",
+      "github": "argyle-labs/opnsense"
+    },
+    {
+      "gitea": "argyle-labs/orca",
+      "github": "argyle-labs/orca"
+    },
+    {
+      "gitea": "argyle-labs/pbs",
+      "github": "argyle-labs/pbs"
+    },
+    {
+      "gitea": "argyle-labs/peacock",
+      "github": "argyle-labs/peacock"
+    },
+    {
+      "gitea": "argyle-labs/penguin",
+      "github": "argyle-labs/penguin"
+    },
+    {
+      "gitea": "argyle-labs/plex",
+      "github": "argyle-labs/plex"
+    },
+    {
+      "gitea": "argyle-labs/proxmox",
+      "github": "argyle-labs/proxmox"
+    },
+    {
+      "gitea": "argyle-labs/qbittorrent",
+      "github": "argyle-labs/qbittorrent"
+    },
+    {
+      "gitea": "argyle-labs/s3",
+      "github": "argyle-labs/s3"
+    },
+    {
+      "gitea": "argyle-labs/sabnzbd",
+      "github": "argyle-labs/sabnzbd"
+    },
+    {
+      "gitea": "argyle-labs/smb",
+      "github": "argyle-labs/smb"
+    },
+    {
+      "gitea": "argyle-labs/syncthing",
+      "github": "argyle-labs/syncthing"
+    },
+    {
+      "gitea": "argyle-labs/traefik",
+      "github": "argyle-labs/traefik"
+    },
+    {
+      "gitea": "argyle-labs/unifi",
+      "github": "argyle-labs/unifi"
+    },
+    {
+      "gitea": "argyle-labs/unraid",
+      "github": "argyle-labs/unraid"
+    },
+    {
+      "gitea": "argyle-labs/uptime-kuma",
+      "github": "argyle-labs/uptime-kuma"
+    },
+    {
+      "gitea": "argyle-labs/walrus",
+      "github": "argyle-labs/walrus"
+    },
+    {
+      "gitea": "argyle-labs/whisper-ai",
+      "github": "argyle-labs/whisper-ai"
+    },
+    {
+      "gitea": "argyle-labs/zigbee2mqtt",
+      "github": "argyle-labs/zigbee2mqtt"
+    },
+    {
+      "gitea": "argyle-labs/zwave-js-ui",
+      "github": "argyle-labs/zwave-js-ui"
+    },
+    {
+      "gitea": "sealed-exchange/platform",
+      "github": "scottdkey/ronin"
+    },
+    {
+      "gitea": "skey/bardbase",
+      "github": "scottdkey/bardbase"
+    },
+    {
+      "gitea": "skey/dotfiles",
+      "github": "scottdkey/dotfiles"
+    },
+    {
+      "gitea": "skey/homepage",
+      "github": "scottdkey/homepage"
+    },
+    {
+      "gitea": "skey/meerkat",
+      "github": "scottdkey/meerkat"
+    }
+  ],
+  "excluded": [
+    {
+      "gitea": "sealed-exchange/platform",
+      "github": "sealed-exchange/ronin",
+      "reason": "awaiting user decision; push mirror stays in place"
+    }
+  ]
+}

@@ -1,12 +1,13 @@
 name: Mirror sync (Gitea ⇄ GitHub)
 
-# Two-way sync of every Gitea repo that has a GitHub push mirror. Policy lives
-# in .github/sync/bidi-sync.sh. A red run means a diverged branch or a
-# conflicting tag; the affected repo gets a sync-conflict issue.
+# Two-way sync of every pair in .github/sync/pairs.json, every 10 minutes (the
+# maximum Gitea -> GitHub lag). Policy lives in .github/sync/bidi-sync.sh. A red
+# run means a diverged branch, a conflicting tag or an error; diverged repos get
+# a sync-conflict issue.
 #
 # Secrets (org level):
 #   SYNC_GITEA_TOKEN  Gitea token that can read push_mirrors and push to every
-#                     mirrored repo (argyle-labs/*, skey/*, sealed-exchange/*).
+#                     paired repo (argyle-labs/*, skey/*, sealed-exchange/*).
 #   GH_TOKEN          GitHub PAT with `repo` and `workflow` scope on
 #                     argyle-labs, scottdkey and sealed-exchange.
 
@@ -24,14 +25,9 @@ on:
         required: false
         type: boolean
         default: false
-  workflow_call:
-    inputs:
-      only_repo:
-        required: true
-        type: string
 
 concurrency:
-  group: mirror-sync-${{ inputs.only_repo || 'all' }}
+  group: mirror-sync
   cancel-in-progress: false
 
 jobs:
@@ -39,8 +35,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          repository: argyle-labs/.github
       - name: Reconcile
         env:
           GITEA_HOST: gitea.scottkey.me
