@@ -64,7 +64,7 @@ inputs:
     required: false
     default: "true"
   size-check:
-    description: 'Run plugin-size-check on default-branch pushes (which record their build) and on PRs that change size-budget.toml: release-profile bin size vs the newest default-branch build recorded for the PR base branch (same image, rustc, toolkit, profile), else a build of the PR base commit with the same profile; dependency count vs the PR base; one PR comment. Release assets are never a size baseline here, since they may predate the current profile.'
+    description: 'Run plugin-size-check on default-branch pushes (which record their build) and on PRs that change size-budget.toml: release-profile bin size vs the newest default-branch build recorded for the PR base branch (same image, rustc, toolkit, profile), else a build of the PR base commit, else the latest release asset; dependency count vs the PR base; one PR comment.'
     required: false
     default: "true"
   sccache-endpoint:
@@ -216,6 +216,11 @@ runs:
     - name: Release profile for size check
       if: ${{ steps.size.outputs.run == 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-release-profile@main
+      with:
+        strip: symbols
+        lto: "true"
+        codegen-units: "1"
+        opt-level: z
     - name: Build release bins for size check
       id: size-bins
       if: ${{ steps.size.outputs.run == 'true' }}
@@ -273,7 +278,7 @@ runs:
         key: ${{ steps.size-key.outputs.key }}
         restore-keys: ${{ steps.size-key.outputs.prefix }}
     # Runs only when no recorded baseline exists; never saved. A UI crate cannot
-    # build its base's ui/dist here, so its size growth goes ungated.
+    # build its base's ui/dist here, so it falls back to the release baseline.
     - name: Build size baseline at the PR base
       id: size-base
       if: ${{ steps.size-key.outputs.key != '' && github.event_name == 'pull_request' }}
@@ -297,7 +302,7 @@ runs:
         fi
         rm -rf "$DIR"
         if [ "$UI" = true ]; then
-          echo "::warning title=plugin-size-check::no recorded ${GITHUB_BASE_REF} baseline for a UI crate; size growth is not gated"
+          echo "::warning title=plugin-size-check::no recorded ${GITHUB_BASE_REF} baseline for a UI crate; using the release baseline"
           exit 0
         fi
         actions="$GITHUB_ACTION_PATH/.."
@@ -338,7 +343,7 @@ runs:
         DIR: ${{ steps.size-key.outputs.dir }}
       run: |
         rm -rf "$DIR"
-        echo "::warning title=plugin-size-check::building the PR base failed; size growth is not gated"
+        echo "::warning title=plugin-size-check::building the PR base failed; using the release baseline"
     - name: Record size baseline
       if: ${{ steps.size-key.outputs.key != '' && steps.size.outputs.record == 'true' }}
       shell: bash
@@ -387,7 +392,6 @@ runs:
         base-ref: ${{ github.event.pull_request.base.sha }}
         base-dist-dir: ${{ github.event_name == 'pull_request' && steps.size-key.outputs.dir || '' }}
         base-label: ${{ github.event.pull_request.base.ref }}
-        release-baseline: "false"
         pr-number: ${{ github.event.pull_request.number }}
         dist-dir: ${{ steps.size-bins.outputs.dist }}
         bins: ${{ steps.size-bins.outputs.bins }}

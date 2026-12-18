@@ -2,34 +2,34 @@ name: Rust release profile (shared)
 description: >
   The one place release builds get their Cargo profile. Exports
   CARGO_PROFILE_RELEASE_* to $GITHUB_ENV unless the job already set it, so
-  later steps and cache keys see it. preset `fast` (default) fills unset
-  values with opt-level 2, thin LTO, codegen-units 16, strip symbols,
-  panic abort; preset `none` exports only the non-empty inputs and leaves the
-  rest to Cargo.toml. Run before rust-setup / rust-cache.
+  later steps and cache keys see it. preset `none` (default) exports only the
+  non-empty inputs and leaves the rest to Cargo.toml; preset `fast` fills unset
+  values with opt-level 2, thin LTO, codegen-units 16, strip symbols, panic
+  abort. Run before rust-setup / rust-cache.
 
 inputs:
   preset:
-    description: 'fast = shared plugin release profile for empty inputs; none = empty inputs leave Cargo.toml in charge.'
+    description: 'none = empty inputs leave Cargo.toml in charge; fast = opt-level 2, thin LTO, codegen-units 16, strip symbols, panic abort for empty inputs.'
     required: false
-    default: fast
+    default: none
   strip:
-    description: CARGO_PROFILE_RELEASE_STRIP. Empty = preset.
+    description: CARGO_PROFILE_RELEASE_STRIP. Empty = preset (none: unset).
     required: false
     default: ""
   lto:
-    description: CARGO_PROFILE_RELEASE_LTO (thin, fat, off). Empty = preset.
+    description: CARGO_PROFILE_RELEASE_LTO (thin, fat, off). Empty = preset (none: unset).
     required: false
     default: ""
   codegen-units:
-    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS. Empty = preset.
+    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS. Empty = preset (none: unset).
     required: false
     default: ""
   opt-level:
-    description: CARGO_PROFILE_RELEASE_OPT_LEVEL. Empty = preset.
+    description: CARGO_PROFILE_RELEASE_OPT_LEVEL. Empty = preset (none: unset).
     required: false
     default: ""
   panic:
-    description: CARGO_PROFILE_RELEASE_PANIC. Empty = preset.
+    description: CARGO_PROFILE_RELEASE_PANIC. Empty = preset (none: unset).
     required: false
     default: ""
 

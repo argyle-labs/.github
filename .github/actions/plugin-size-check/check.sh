@@ -82,11 +82,6 @@ for b in ${bins[@]+"${bins[@]}"}; do
       base_sizes+=("$(wc -c < "$f" | tr -d '[:space:]')")
       continue
     fi
-    if [ "${RELEASE_BASELINE:-true}" != true ]; then
-      echo "::warning title=plugin-size-check::no base build of ${b} ${TARGET} with this release profile; size growth is not gated"
-      base_sizes+=("")
-      continue
-    fi
     echo "::warning title=plugin-size-check::no base build of ${b} ${TARGET}; falling back to the release baseline"
   fi
   read -r t s <<< "$(release_baseline "$releases" "$b" "$TARGET" "$channel")" || true

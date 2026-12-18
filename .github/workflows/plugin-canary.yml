@@ -48,9 +48,6 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Release profile
-        uses: argyle-labs/.github/.github/actions/rust-release-profile@main
-
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: canary-orca-main

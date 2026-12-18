@@ -51,7 +51,6 @@ runs:
       if: ${{ steps.rel.outputs.prerelease == 'true' }}
       uses: argyle-labs/.github/.github/actions/rust-release-profile@main
       with:
-        preset: none
         lto: "off"
         codegen-units: "16"
     - name: Checkout

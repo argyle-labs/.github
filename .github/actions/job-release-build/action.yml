@@ -6,9 +6,9 @@ description: >
   tests it when the runner can exec it, and uploads `build-<target>`. Run in
   the `ci-rust` container; checks out the repo itself. Darwin targets use
   job-release-build-macos.
-  Plugins (asset-profile binaries) build with the rust-release-profile fast
-  preset. orca (full) builds stable tags with Cargo.toml's profile and rc tags
-  with LTO off and codegen-units 16.
+  asset-profile full builds stable tags with Cargo.toml's profile and rc tags
+  with LTO off and codegen-units 16; otherwise fat LTO, codegen-units 1,
+  opt-level z.
 
 inputs:
   target:
@@ -26,7 +26,7 @@ inputs:
     required: false
     default: "[]"
   disable-lto-for-rc:
-    description: 'Deprecated no-op; rc builds of orca always run with LTO off.'
+    description: 'Deprecated no-op; asset-profile full rc builds always run with LTO off.'
     required: false
     default: "false"
   orca-fetch-token:
@@ -85,16 +85,24 @@ runs:
         fetch-depth: 0
     - name: Release profile
       id: relprof
-      if: ${{ inputs.asset-profile != 'full' || steps.rel.outputs.prerelease == 'true' }}
+      if: ${{ inputs.asset-profile != 'full' }}
       uses: argyle-labs/.github/.github/actions/rust-release-profile@main
       with:
-        preset: ${{ inputs.asset-profile == 'full' && 'none' || 'fast' }}
-        lto: ${{ inputs.asset-profile == 'full' && 'off' || '' }}
-        codegen-units: ${{ inputs.asset-profile == 'full' && '16' || '' }}
+        strip: symbols
+        lto: fat
+        codegen-units: "1"
+        opt-level: z
+    - name: Release candidate profile
+      id: rcprof
+      if: ${{ inputs.asset-profile == 'full' && steps.rel.outputs.prerelease == 'true' }}
+      uses: argyle-labs/.github/.github/actions/rust-release-profile@main
+      with:
+        lto: "off"
+        codegen-units: "16"
     - name: Set up Rust (toolchain, sccache)
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:
-        cache-key: release-${{ inputs.target }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
+        cache-key: release-${{ inputs.target }}${{ (steps.relprof.outputs.key || steps.rcprof.outputs.key) && format('-{0}', steps.relprof.outputs.key || steps.rcprof.outputs.key) || '' }}
         orca-fetch-token: ${{ inputs.orca-fetch-token }}
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
