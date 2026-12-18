@@ -13,23 +13,23 @@ inputs:
     required: false
     default: none
   strip:
-    description: CARGO_PROFILE_RELEASE_STRIP. Empty = preset (none: unset).
+    description: CARGO_PROFILE_RELEASE_STRIP. Empty = the preset value, if any.
     required: false
     default: ""
   lto:
-    description: CARGO_PROFILE_RELEASE_LTO (thin, fat, off). Empty = preset (none: unset).
+    description: CARGO_PROFILE_RELEASE_LTO (thin, fat, off). Empty = the preset value, if any.
     required: false
     default: ""
   codegen-units:
-    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS. Empty = preset (none: unset).
+    description: CARGO_PROFILE_RELEASE_CODEGEN_UNITS. Empty = the preset value, if any.
     required: false
     default: ""
   opt-level:
-    description: CARGO_PROFILE_RELEASE_OPT_LEVEL. Empty = preset (none: unset).
+    description: CARGO_PROFILE_RELEASE_OPT_LEVEL. Empty = the preset value, if any.
     required: false
     default: ""
   panic:
-    description: CARGO_PROFILE_RELEASE_PANIC. Empty = preset (none: unset).
+    description: CARGO_PROFILE_RELEASE_PANIC. Empty = the preset value, if any.
     required: false
     default: ""
 
