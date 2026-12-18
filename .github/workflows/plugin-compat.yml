@@ -314,7 +314,6 @@ jobs:
           . .ci/.github/actions/job-plugin-compat/sandbox.sh
           sha=$SHA
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no plugin commit sha"; exit 1; }
-          sha=$(git -C plugin rev-parse HEAD)
           toolchain=""
           for f in plugin/rust-toolchain.toml plugin/rust-toolchain; do
             if [ -e "$f" ] || [ -L "$f" ]; then
