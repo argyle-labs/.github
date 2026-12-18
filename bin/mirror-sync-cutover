@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Deletes the GitHub push mirrors of every pair in .github/sync/pairs.json so
+# mirror-sync becomes the only writer. Mirrors of excluded pairs stay. Refuses
+# to run if any GitHub push mirror is missing from pairs.json (pairs or
+# excluded). Prints the plan unless --execute is given. The mirror list is
+# saved first to .scratch/mirror-sync/ for bin/mirror-sync-restore.
+set -euo pipefail
+
+: "${GITEA_TOKEN:?}"
+GITEA_HOST="${GITEA_HOST:-gitea.scottkey.me}"
+API="https://$GITEA_HOST/api/v1"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PAIRS="$ROOT/.github/sync/pairs.json"
+EXECUTE=0; [ "${1:-}" = --execute ] && EXECUTE=1
+BACKUP_DIR="$ROOT/.scratch/mirror-sync"
+BACKUP="$BACKUP_DIR/push-mirrors-$(date -u +%Y%m%dT%H%M%SZ).json"
+
+gitea() { curl -fsS -H @<(printf 'Authorization: token %s\n' "$GITEA_TOKEN") "$@"; }
+
+rows=()
+page=1
+while :; do
+  resp=$(gitea "$API/repos/search?limit=50&page=$page")
+  names=$(jq -r '.data[] | select(.mirror | not) | .full_name' <<< "$resp")
+  [ -z "$names" ] && break
+  while IFS= read -r r; do
+    mirrors=$(gitea "$API/repos/$r/push_mirrors")
+    while IFS= read -r m; do
+      [ -n "$m" ] && rows+=("$m")
+    done < <(jq -c --arg r "$r" \
+      '.[]? | select(.remote_address | test("^https://github\\.com/"))
+       | {repo:$r, remote_name, remote_address,
+          github: (.remote_address | sub("^https://github\\.com/"; "") | sub("\\.git$"; "")),
+          interval, sync_on_commit}' <<< "$mirrors")
+  done <<< "$names"
+  page=$((page+1))
+done
+
+unknown=0
+delete=()
+for m in ${rows[@]+"${rows[@]}"}; do
+  key=$(jq -c '{gitea:.repo, github}' <<< "$m")
+  if jq -e --argjson k "$key" '.pairs | any(. == $k)' "$PAIRS" >/dev/null; then
+    delete+=("$m")
+  elif jq -e --argjson k "$key" '.excluded | any({gitea, github} == $k)' "$PAIRS" >/dev/null; then
+    echo "keep $(jq -r '"\(.repo) -> \(.remote_address)"' <<< "$m") (excluded)"
+  else
+    echo "not in pairs.json: $(jq -r '"\(.repo) -> \(.remote_address)"' <<< "$m")" >&2
+    unknown=1
+  fi
+done
+[ "$unknown" = 0 ] || { echo "refusing: add the mirrors above to pairs.json first" >&2; exit 1; }
+
+mkdir -p "$BACKUP_DIR"
+printf '%s\n' ${delete[@]+"${delete[@]}"} | jq -s . > "$BACKUP"
+echo "${#delete[@]} GitHub push mirror(s) to delete; list saved to $BACKUP"
+for m in ${delete[@]+"${delete[@]}"}; do
+  repo=$(jq -r .repo <<< "$m"); name=$(jq -r .remote_name <<< "$m"); addr=$(jq -r .remote_address <<< "$m")
+  if [ "$EXECUTE" = 1 ]; then
+    gitea -X DELETE "$API/repos/$repo/push_mirrors/$name" >/dev/null
+    echo "deleted $repo -> $addr"
+  else
+    echo "would delete $repo -> $addr"
+  fi
+done

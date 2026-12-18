@@ -1,35 +1,31 @@
 name: Mirror sync (Gitea ⇄ GitHub)
 
-# Bidirectional sync of every repo that exists on both remotes. Runs on the
-# Gitea runners (which reach both hosts). Loop-safe and data-preserving — see
-# .github/sync/bidi-sync.sh. A red run means a real branch/tag conflict that
-# needs a human; it also fires ntfy so it can't be missed.
+# Two-way sync of every pair in .github/sync/pairs.json, every 10 minutes (the
+# maximum Gitea -> GitHub lag). Policy lives in .github/sync/bidi-sync.sh. A red
+# run means a diverged branch, a conflicting tag or an error; diverged repos get
+# a sync-conflict issue.
 #
-# Requires org-level Gitea Actions secrets:
-#   SYNC_GITEA_TOKEN  Gitea token with WRITE on every org repo. The auto-injected
-#                     github.token is scoped to THIS repo only and cannot push to
-#                     the other 49, so a real org token is mandatory.
-#                     (Named SYNC_GITEA_TOKEN, not GITEA_SYNC_TOKEN — Gitea
-#                     reserves the GITEA_/GITHUB_ secret-name prefixes.)
-#   GH_TOKEN          GitHub PAT with `repo` AND `workflow` scope. `workflow` is
-#                     required or any branch that touches .github/workflows/*.yml
-#                     is rejected by GitHub.
-#   NTFY_URL          (optional) ntfy topic URL for conflict alerts.
+# Secrets (org level):
+#   SYNC_GITEA_TOKEN  Gitea token that can read push_mirrors and push to every
+#                     paired repo (argyle-labs/*, skey/*, sealed-exchange/*).
+#   GH_TOKEN          GitHub PAT with `repo` and `workflow` scope on
+#                     argyle-labs, scottdkey and sealed-exchange.
 
 on:
   schedule:
-    # Nightly: GitHub is only the public release channel, so a day of lag is
-    # fine and the 15-minute cadence spent ~96 runner slots a day. Run it by
-    # hand (workflow_dispatch) right after cutting a release.
-    - cron: "0 8 * * *"      # 01:00 MST (UTC-7); 02:00 in MDT
+    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       only_repo:
-        description: "Sync a single repo (blank = all)"
+        description: "Sync a single Gitea repo, owner/name (blank = all)"
         required: false
         type: string
+      dry_run:
+        description: "Print actions only"
+        required: false
+        type: boolean
+        default: false
 
-# Never let two syncs race on the same refs.
 concurrency:
   group: mirror-sync
   cancel-in-progress: false
@@ -38,17 +34,12 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Reconcile all repos
+      - uses: actions/checkout@v4
+      - name: Reconcile
         env:
           GITEA_HOST: gitea.scottkey.me
-          GITEA_ORG: argyle-labs
           GITEA_TOKEN: ${{ secrets.SYNC_GITEA_TOKEN }}
-          GH_ORG: argyle-labs
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-          NTFY_URL: ${{ secrets.NTFY_URL }}
           ONLY_REPO: ${{ inputs.only_repo }}
-        run: |
-          git config --global user.name  "mirror-sync"
-          git config --global user.email "mirror-sync@argyle-labs.local"
-          bash .github/sync/bidi-sync.sh
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash .github/sync/bidi-sync.sh
