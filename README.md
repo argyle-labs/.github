@@ -415,6 +415,18 @@ Common inputs: `working-directory` (default `.`) on every action; `artifacts` (l
 
 Shared plumbing under `.github/actions/`: `rust-setup` and `cargo-target-cache` (above), `fetch-artifacts` (the `artifacts` handoff), `node-install` (`npm ci` with npm cache), `ci-summary` (phase timings, sccache stats), `source-hash`, `crate-hashes` and `ci-pass-cache` (the pass caches above), `registry-login`, `image-build` and `image-promote` (container images, above).
 
+### Gitea ⇄ GitHub sync: `mirror-sync.yml`
+
+[`mirror-sync.yml`](.github/workflows/mirror-sync.yml) runs [`.github/sync/bidi-sync.sh`](.github/sync/bidi-sync.sh) every 10 minutes (and on `workflow_dispatch`, with `only_repo` and `dry_run`) for every pair in [`.github/sync/pairs.json`](.github/sync/pairs.json): argyle-labs, skey and sealed-exchange repos on Gitea and their GitHub counterparts. Pairs listed under `excluded` are not synced. A Gitea push mirror to github.com that is missing from the file produces a warning. Secrets: `SYNC_GITEA_TOKEN`, `GH_TOKEN`.
+
+- Equal branches: nothing changes. When one side is an ancestor of the other, the behind side is fast-forwarded. Branches are never force-pushed.
+- The last-synced SHA per branch is kept on Gitea under `refs/sync/github/<owner>/<repo>/<branch>`. A branch that exists on one side only is created on the other, unless that side still equals the recorded SHA. In that case it was deleted on the other side on purpose, so the deletion is propagated. `archive/*` branches are never created on the other side.
+- Diverged branches and conflicting tags are not pushed. They open or refresh one `sync-conflict` issue in the Gitea repo, and the run fails.
+- Tags are a union and are never moved, except major tags (`v1`, `v2`, …). Those follow Gitea on GitHub through a leased push.
+- Repos with `filter=lfs` in any `.gitattributes` at any branch tip are skipped, and the run fails.
+
+[`bin/mirror-sync-cutover`](bin/mirror-sync-cutover) removes the GitHub push mirrors of the listed pairs: it previews by default and deletes only with `--execute`. Before deleting anything, it saves the mirror list to `.scratch/mirror-sync/`. [`bin/mirror-sync-restore`](bin/mirror-sync-restore) recreates mirrors from that file. It refuses a repo whose GitHub branches hold commits Gitea lacks, unless you pass `--force`.
+
 ### Deprecated: `plugin-ci.yml`
 
 The monolithic [`plugin-ci.yml`](.github/workflows/plugin-ci.yml) (one `CI / ci` check) stays only while its callers migrate to the job actions; do not add new callers. Delete it once none remain.

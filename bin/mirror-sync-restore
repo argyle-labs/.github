@@ -1,34 +1,71 @@
 #!/usr/bin/env bash
 # Recreates the push mirrors saved by bin/mirror-sync-cutover. Usage:
-#   GITEA_TOKEN=... GH_TOKEN=... bin/mirror-sync-restore <backup.json> [--repo owner/name] [--execute]
+#   GITEA_TOKEN=... GH_TOKEN=... bin/mirror-sync-restore <backup.json> [--repo owner/name] [--execute] [--force]
 # GH_TOKEN is sent to Gitea as the mirror's password and is never stored here.
-# Prints the plan unless --execute is given.
+# A restored mirror force-pushes Gitea over GitHub, so a repo is refused while
+# its GitHub branches hold commits Gitea lacks (run mirror-sync first);
+# --force overrides that with a warning. Prints the plan unless --execute.
 set -euo pipefail
 
 : "${GITEA_TOKEN:?}"
+GH_TOKEN="${GH_TOKEN:-}"
 GITEA_HOST="${GITEA_HOST:-gitea.scottkey.me}"
 API="https://$GITEA_HOST/api/v1"
 BACKUP="${1:?backup json}"; shift
-ONLY=""; EXECUTE=0
+ONLY=""; EXECUTE=0; FORCE=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo) ONLY="$2"; shift 2 ;;
     --execute) EXECUTE=1; shift ;;
+    --force) FORCE=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 [ "$EXECUTE" = 1 ] && : "${GH_TOKEN:?}"
 
-jq -c --arg only "$ONLY" '.[] | select($only == "" or .repo == $only)' "$BACKUP" | while IFS= read -r m; do
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+export GIT_TERMINAL_PROMPT=0
+export GIT_CONFIG_COUNT=2
+export GIT_CONFIG_KEY_0="credential.https://$GITEA_HOST.helper"
+export GIT_CONFIG_VALUE_0="!f() { echo username=oauth2; echo password=\$GITEA_TOKEN; }; f"
+export GIT_CONFIG_KEY_1="credential.https://github.com.helper"
+if [ -n "$GH_TOKEN" ]; then
+  export GIT_CONFIG_VALUE_1="!f() { echo username=x-access-token; echo password=\$GH_TOKEN; }; f"
+else
+  export GIT_CONFIG_VALUE_1=''
+fi
+export GITEA_TOKEN GH_TOKEN
+
+github_only_commits() {
+  local repo="$1" addr="$2" dir
+  dir="$WORK/$(printf '%s' "$repo" | tr '/' '_')"
+  rm -rf "$dir"; git init --quiet --bare "$dir"
+  git -C "$dir" fetch --quiet --no-tags "https://$GITEA_HOST/$repo.git" "+refs/heads/*:refs/gitea/*"
+  git -C "$dir" fetch --quiet --no-tags "$addr" "+refs/heads/*:refs/github/*"
+  git -C "$dir" rev-list --count --glob=refs/github --not --glob=refs/gitea
+}
+
+refused=0
+while IFS= read -r m; do
   repo=$(jq -r .repo <<< "$m"); addr=$(jq -r .remote_address <<< "$m")
+  extra=$(github_only_commits "$repo" "$addr")
+  if [ "$extra" -gt 0 ]; then
+    if [ "$FORCE" = 1 ]; then
+      echo "warning: $repo -> $addr: $extra GitHub-only commit(s) will be overwritten by the mirror (--force)" >&2
+    else
+      echo "refusing $repo -> $addr: $extra GitHub-only commit(s); run mirror-sync first or pass --force" >&2
+      refused=1; continue
+    fi
+  fi
   if [ "$EXECUTE" = 1 ]; then
-    GH_TOKEN="$GH_TOKEN" jq -n --argjson m "$m" \
+    jq -n --argjson m "$m" \
       '{remote_address:$m.remote_address, remote_username:"x-access-token", remote_password:$ENV.GH_TOKEN,
         interval:$m.interval, sync_on_commit:$m.sync_on_commit}' \
-      | curl -fsS -H "Authorization: token $GITEA_TOKEN" -H 'Content-Type: application/json' \
+      | curl -fsS -H @<(printf 'Authorization: token %s\n' "$GITEA_TOKEN") -H 'Content-Type: application/json' \
           -X POST "$API/repos/$repo/push_mirrors" -d @- >/dev/null
     echo "restored $repo -> $addr"
   else
     echo "would restore $repo -> $addr"
   fi
-done
+done < <(jq -c --arg only "$ONLY" '.[] | select($only == "" or .repo == $only)' "$BACKUP")
+[ "$refused" = 0 ]

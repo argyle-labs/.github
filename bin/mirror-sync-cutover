@@ -15,7 +15,7 @@ EXECUTE=0; [ "${1:-}" = --execute ] && EXECUTE=1
 BACKUP_DIR="$ROOT/.scratch/mirror-sync"
 BACKUP="$BACKUP_DIR/push-mirrors-$(date -u +%Y%m%dT%H%M%SZ).json"
 
-gitea() { curl -fsS -H "Authorization: token $GITEA_TOKEN" "$@"; }
+gitea() { curl -fsS -H @<(printf 'Authorization: token %s\n' "$GITEA_TOKEN") "$@"; }
 
 rows=()
 page=1

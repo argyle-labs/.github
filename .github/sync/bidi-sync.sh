@@ -22,8 +22,9 @@
 # a tag that differs is reported. Major tags (^v[0-9]+$) are moved on purpose
 # by actions-major-tag.yml on Gitea, so GitHub's copy is set to Gitea's (leased
 # force-push of that tag only); they are never copied toward Gitea.
-# Repos whose Gitea default branch tracks files with LFS are skipped and fail
-# the run: plain git pushes would leave their LFS objects behind.
+# Repos where any .gitattributes at any branch tip on either side uses
+# filter=lfs are skipped and fail the run: plain git pushes would leave their
+# LFS objects behind.
 # Any conflict or error exits nonzero.
 #
 # State refs are bookkeeping and are updated with a lease; branches are never
@@ -70,7 +71,7 @@ act() {
 }
 fail() { FAILED=$((FAILED+1)); printf '::error::%s\n' "$*"; }
 
-gitea() { curl -fsS -H "Authorization: token $GITEA_TOKEN" -H 'Content-Type: application/json' "$@"; }
+gitea() { curl -fsS -H @<(printf 'Authorization: token %s\n' "$GITEA_TOKEN") -H 'Content-Type: application/json' "$@"; }
 
 read_pairs() {
   jq -r '.pairs[] | "\(.gitea) \(.github)"' "$PAIRS_FILE" \
@@ -154,11 +155,15 @@ push() {
 
 mark_incomplete() { printf '%s\n' "$1" >> "$INCOMPLETE"; }
 
-uses_lfs() {
-  local head
-  head=$(git -C "$DIR" ls-remote --symref gitea HEAD 2>/dev/null | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2}')
-  [ -n "$head" ] || return 1
-  git -C "$DIR" show "refs/gitea/heads/$head:.gitattributes" 2>/dev/null | grep -q 'filter=lfs'
+lfs_check() {
+  local tip rc
+  for tip in $(git -C "$DIR" for-each-ref --format='%(objectname)' refs/gitea/heads refs/github/heads | sort -u); do
+    git -C "$DIR" grep -q 'filter=lfs' "$tip" -- '.gitattributes' '*.gitattributes'
+    rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    [ "$rc" -eq 1 ] || return 2
+  done
+  return 1
 }
 
 sync_pair() {
@@ -178,10 +183,11 @@ sync_pair() {
       "+refs/heads/*:refs/github/heads/*" "+refs/tags/*:refs/github/tags/*" 2>&1); then
     fail "$PAIR: fetch from GitHub failed: $err"; mark_incomplete "$repo"; return
   fi
-  if uses_lfs; then
-    act skip-lfs "$PAIR"
-    fail "$PAIR: uses Git LFS; not synced"; mark_incomplete "$repo"; return
-  fi
+  lfs_check
+  case $? in
+    0) act skip-lfs "$PAIR"; fail "$PAIR: uses Git LFS; not synced"; mark_incomplete "$repo"; return ;;
+    2) fail "$PAIR: LFS check failed"; mark_incomplete "$repo"; return ;;
+  esac
 
   local to_gitea=() to_github=() state_set=() state_lease=() del_gitea=() del_github=() conflicts=""
   local b gt gh s
