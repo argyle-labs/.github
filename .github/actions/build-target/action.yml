@@ -5,7 +5,7 @@ description: >
   darwin built FROM Linux via a provisioned macOS SDK (no macOS runner), musl
   fully static. Optionally writes a computed version into Cargo.toml (with a
   Cargo.lock refresh + guard) before building. Leaves binaries at
-  target/<triple>/release/<bin>; STAGING/naming is the caller's job (orca and
+  target/<triple>/<profile>/<bin>; STAGING/naming is the caller's job (orca and
   plugin asset conventions differ).
 
 inputs:
@@ -25,6 +25,10 @@ inputs:
     description: macOS SDK version for darwin cross-linking.
     required: false
     default: "14.5"
+  profile:
+    description: Cargo profile to build with; binaries land in target/<triple>/<profile>/.
+    required: false
+    default: release
 
 runs:
   using: composite
@@ -86,6 +90,7 @@ runs:
         RUSTFLAGS: ${{ contains(inputs.target, '-musl') && '-C target-feature=+crt-static' || '' }}
         TARGET: ${{ inputs.target }}
         BINS: ${{ inputs.bins }}
+        PROFILE: ${{ inputs.profile }}
       run: |
         set -euo pipefail
         export t0=$SECONDS; trap 'echo "build|$((SECONDS - t0))|$?" >> "${RUNNER_TEMP:-/tmp}/release-phases"' EXIT
@@ -106,23 +111,24 @@ runs:
           [ -n "$b" ] && bin_flags="$bin_flags --bin $b"
         done <<< "$BINS"
         export CARGO_BUILD_TARGET="$TARGET"
-        echo "→ $builder --release --locked --target ${TARGET}$bin_flags"
+        echo "→ $builder --profile ${PROFILE} --locked --target ${TARGET}$bin_flags"
         # shellcheck disable=SC2086
-        $builder --release --locked --target "$TARGET" $bin_flags
+        $builder --profile "$PROFILE" --locked --target "$TARGET" $bin_flags
 
     - name: Assert binaries built
       shell: bash
       env:
         TARGET: ${{ inputs.target }}
         BINS: ${{ inputs.bins }}
+        PROFILE: ${{ inputs.profile }}
       run: |
         set -euo pipefail
         while IFS= read -r bin; do
           [ -z "$bin" ] && continue
-          path="target/${TARGET}/release/${bin}"
+          path="target/${TARGET}/${PROFILE}/${bin}"
           if [ ! -f "$path" ]; then
             echo "::error::binary not found at $path"
-            ls -la "target/${TARGET}/release" || echo "  (missing)"
+            ls -la "target/${TARGET}/${PROFILE}" || echo "  (missing)"
             exit 1
           fi
           echo "ok: $path"
