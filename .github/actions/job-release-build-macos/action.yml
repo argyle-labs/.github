@@ -7,7 +7,7 @@ description: >
   `build-<target>`. Uses orca's scripts/release-lib.sh. Checks out the repo
   itself. Not best-effort: darwin has no other binary source.
   Stable tags build with the Cargo.toml release profile; rc tags with its rc
-  profile.
+  profile, or release when the tag's Cargo.toml has no [profile.rc].
 
 inputs:
   target:
@@ -54,7 +54,10 @@ runs:
     - name: Release candidate profile
       if: ${{ steps.rel.outputs.prerelease == 'true' }}
       shell: bash
-      run: echo "RELEASE_PROFILE=rc" >> "$GITHUB_ENV"
+      run: |
+        if grep -q '^\[profile\.rc\]' Cargo.toml; then
+          echo "RELEASE_PROFILE=rc" >> "$GITHUB_ENV"
+        fi
     - name: Write release version
       shell: bash
       env:

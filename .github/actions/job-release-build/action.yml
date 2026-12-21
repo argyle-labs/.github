@@ -7,7 +7,8 @@ description: >
   the `ci-rust` container; checks out the repo itself. Darwin targets use
   job-release-build-macos.
   asset-profile full builds stable tags with Cargo.toml's release profile and
-  rc tags with its rc profile; otherwise fat LTO, codegen-units 1, opt-level z.
+  rc tags with its rc profile, or release when the tag's Cargo.toml has no
+  [profile.rc]; otherwise fat LTO, codegen-units 1, opt-level z.
 
 inputs:
   target:
@@ -97,7 +98,11 @@ runs:
       env:
         RC: ${{ inputs.asset-profile == 'full' && steps.rel.outputs.prerelease == 'true' }}
       run: |
-        if [ "$RC" = true ]; then echo "name=rc" >> "$GITHUB_OUTPUT"; else echo "name=release" >> "$GITHUB_OUTPUT"; fi
+        if [ "$RC" = true ] && grep -q '^\[profile\.rc\]' Cargo.toml; then
+          echo "name=rc" >> "$GITHUB_OUTPUT"
+        else
+          echo "name=release" >> "$GITHUB_OUTPUT"
+        fi
     - name: Set up Rust (toolchain, sccache)
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:
