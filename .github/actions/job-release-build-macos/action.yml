@@ -6,8 +6,8 @@ description: >
   a .sha256, execs it to check the reported version, and uploads
   `build-<target>`. Uses orca's scripts/release-lib.sh. Checks out the repo
   itself. Not best-effort: darwin has no other binary source.
-  Stable tags build with the Cargo.toml release profile; rc tags with LTO off
-  and codegen-units 16.
+  Stable tags build with the Cargo.toml release profile; rc tags with its rc
+  profile.
 
 inputs:
   target:
@@ -22,7 +22,7 @@ inputs:
     required: false
     default: orca
   disable-lto-for-rc:
-    description: 'Deprecated no-op; rc builds always run with LTO off.'
+    description: 'Deprecated no-op; rc builds use the Cargo.toml rc profile.'
     required: false
     default: "false"
   slot-scope:
@@ -53,10 +53,8 @@ runs:
         fetch-depth: 0
     - name: Release candidate profile
       if: ${{ steps.rel.outputs.prerelease == 'true' }}
-      uses: argyle-labs/.github/.github/actions/rust-release-profile@main
-      with:
-        lto: "off"
-        codegen-units: "16"
+      shell: bash
+      run: echo "RELEASE_PROFILE=rc" >> "$GITHUB_ENV"
     - name: Write release version
       shell: bash
       env:
@@ -76,6 +74,7 @@ runs:
         scope: ${{ inputs.slot-scope }}
         target: ${{ inputs.target }}
         bins: ${{ inputs.bin }}
+        profile: ${{ env.RELEASE_PROFILE || 'release' }}
         cap-gb: ${{ inputs.cap-gb }}
         sccache: "false"
         run: |

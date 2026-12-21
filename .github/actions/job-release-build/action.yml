@@ -6,9 +6,8 @@ description: >
   tests it when the runner can exec it, and uploads `build-<target>`. Run in
   the `ci-rust` container; checks out the repo itself. Darwin targets use
   job-release-build-macos.
-  asset-profile full builds stable tags with Cargo.toml's profile and rc tags
-  with LTO off and codegen-units 16; otherwise fat LTO, codegen-units 1,
-  opt-level z.
+  asset-profile full builds stable tags with Cargo.toml's release profile and
+  rc tags with its rc profile; otherwise fat LTO, codegen-units 1, opt-level z.
 
 inputs:
   target:
@@ -26,7 +25,7 @@ inputs:
     required: false
     default: "[]"
   disable-lto-for-rc:
-    description: 'Deprecated no-op; asset-profile full rc builds always run with LTO off.'
+    description: 'Deprecated no-op; asset-profile full rc builds use the Cargo.toml rc profile.'
     required: false
     default: "false"
   orca-fetch-token:
@@ -92,17 +91,17 @@ runs:
         lto: fat
         codegen-units: "1"
         opt-level: z
-    - name: Release candidate profile
-      id: rcprof
-      if: ${{ inputs.asset-profile == 'full' && steps.rel.outputs.prerelease == 'true' }}
-      uses: argyle-labs/.github/.github/actions/rust-release-profile@main
-      with:
-        lto: "off"
-        codegen-units: "16"
+    - name: Cargo profile
+      id: prof
+      shell: bash
+      env:
+        RC: ${{ inputs.asset-profile == 'full' && steps.rel.outputs.prerelease == 'true' }}
+      run: |
+        if [ "$RC" = true ]; then echo "name=rc" >> "$GITHUB_OUTPUT"; else echo "name=release" >> "$GITHUB_OUTPUT"; fi
     - name: Set up Rust (toolchain, sccache)
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:
-        cache-key: release-${{ inputs.target }}${{ (steps.relprof.outputs.key || steps.rcprof.outputs.key) && format('-{0}', steps.relprof.outputs.key || steps.rcprof.outputs.key) || '' }}
+        cache-key: release-${{ inputs.target }}${{ steps.prof.outputs.name == 'rc' && '-rc' || '' }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
         orca-fetch-token: ${{ inputs.orca-fetch-token }}
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
@@ -132,6 +131,7 @@ runs:
         target: ${{ inputs.target }}
         bins: ${{ steps.bins.outputs.list }}
         version: ${{ steps.rel.outputs.version }}
+        profile: ${{ steps.prof.outputs.name }}
     - name: Stage assets
       id: stage
       shell: bash
@@ -140,6 +140,7 @@ runs:
         TARGET: ${{ inputs.target }}
         TAG: ${{ steps.rel.outputs.tag }}
         BINS: ${{ steps.bins.outputs.list }}
+        BUILD_PROFILE: ${{ steps.prof.outputs.name }}
       run: |
         set -euo pipefail
         if [ "$PROFILE" = full ]; then outdir=dist-release; else outdir=dist; fi
@@ -147,7 +148,7 @@ runs:
         while IFS= read -r bin; do
           [ -z "$bin" ] && continue
           if [ "$PROFILE" = full ]; then name="${bin}-${TARGET}"; else name="${bin}-${TAG}-${TARGET}"; fi
-          cp "target/${TARGET}/release/${bin}" "${outdir}/${name}"
+          cp "target/${TARGET}/${BUILD_PROFILE}/${bin}" "${outdir}/${name}"
           chmod +x "${outdir}/${name}"
           ( cd "$outdir" && shasum -a 256 "$name" > "${name}.sha256" )
         done <<< "$BINS"
