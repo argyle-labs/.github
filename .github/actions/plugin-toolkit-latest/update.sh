@@ -76,10 +76,17 @@ published() {
   curl -fsSL --retry 3 --retry-all-errors --max-time 30 "$index/${name:0:2}/${name:2:2}/$name" | jq -r 'select(.yanked | not) | .vers'
 }
 
+crates=(orca-plugin-toolkit orca-plugin-toolkit-build)
+if [ "${#manifests[@]}" -gt 0 ]; then
+  while IFS= read -r c; do
+    case " ${crates[*]} " in *" $c "*) ;; *) crates+=("$c") ;; esac
+  done < <(perl -ne 'print "$1\n" while /(?:package\s*=\s*"|^\s*|dependencies\.)(orca-[a-z0-9-]+)(?="|\s*=|\])/g' "${manifests[@]}" | sort -u)
+fi
+
 pins=()
 plain=()
 v=${VERSION:-}
-for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
+for p in "${crates[@]}"; do
   found=(); while IFS= read -r e; do found+=("$e"); done < <(entries "$p")
   [ "${#found[@]}" -le 1 ] || { echo "::error::Cargo.lock has ${#found[@]} entries for $p (${found[*]}); expected one"; exit 1; }
   if [ -z "${found[0]:-}" ]; then
@@ -131,7 +138,7 @@ if [ -n "${VERSION:-}" ]; then
 fi
 
 versions=()
-for p in orca-plugin-toolkit orca-plugin-toolkit-build; do
+for p in "${crates[@]}"; do
   e=$(entries "$p")
   case "$e" in ""|*" -") continue ;; esac
   v=${e%% *}
