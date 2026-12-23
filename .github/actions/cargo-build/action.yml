@@ -23,6 +23,10 @@ inputs:
     description: "Build coverage-instrumented binaries via `cargo llvm-cov nextest-archive` ('true' or 'false'). Must match cargo-test's `coverage`."
     required: false
     default: "true"
+  upload:
+    description: "Upload the archive as an artifact ('true' or 'false'); false when cargo-test runs in the same job."
+    required: false
+    default: "true"
   name-suffix:
     description: 'Appended to the `nextest-archive` artifact name. Give cargo-build and its cargo-test the same unique suffix when a repo builds more than once per run.'
     required: false
@@ -57,6 +61,7 @@ runs:
         fi
 
     - name: Upload test archive
+      if: ${{ inputs.upload == 'true' }}
       uses: actions/upload-artifact@v4
       with:
         name: nextest-archive${{ inputs.name-suffix }}

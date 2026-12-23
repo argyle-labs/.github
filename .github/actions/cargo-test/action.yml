@@ -23,6 +23,10 @@ inputs:
     description: 'The `name-suffix` given to the matching cargo-build.'
     required: false
     default: ""
+  download:
+    description: "Download the archive artifact ('true' or 'false'); false when cargo-build ran in the same job and left it in place."
+    required: false
+    default: "true"
   nextest-args:
     description: 'Extra `cargo nextest run` arguments.'
     required: false
@@ -49,6 +53,7 @@ runs:
         artifacts: ${{ inputs.artifacts }}
 
     - name: Download test archive
+      if: ${{ inputs.download == 'true' }}
       uses: actions/download-artifact@v4
       with:
         name: nextest-archive${{ inputs.name-suffix }}
