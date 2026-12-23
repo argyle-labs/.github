@@ -31,6 +31,16 @@ inputs:
       missing path or failing filter fails the run.
     required: false
     default: ""
+  narrow:
+    description: >
+      `true` hashes, per crate, only its Cargo.lock package closure and
+      `cargo metadata` entry instead of the whole Cargo.lock, the root
+      Cargo.toml without `[workspace.dependencies]` and the member lists, and
+      only the calling job's block of the workflow (GITHUB_JOB) plus the shared
+      actions that block reaches. For workflows whose job calls shared actions
+      directly, not through a reusable workflow.
+    required: false
+    default: "false"
   workflow-file:
     description: >
       Calling workflow path relative to the repo root (not working-directory),
@@ -58,6 +68,7 @@ runs:
         IMAGE: ${{ inputs.image }}
         EXTRA_PATHS: ${{ inputs.extra-paths }}
         SLICES: ${{ inputs.slices }}
+        NARROW: ${{ inputs.narrow }}
         WORKFLOW_FILE: ${{ inputs.workflow-file }}
         CARGO_HTTP_MULTIPLEXING: "false"
         CARGO_NET_RETRY: "10"

@@ -143,6 +143,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/crate-hashes/test.sh
+      - name: Narrow inputs self-test
+        run: bash .github/actions/crate-hashes/narrow-test.sh
 
   sccache-guard:
     strategy:

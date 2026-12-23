@@ -31,6 +31,14 @@ inputs:
     description: 'crate-hashes `slices`: lines of `path: jq-filter` hashed into each crate alone (e.g. that crate''s entries of a shared lint baseline).'
     required: false
     default: ""
+  narrow:
+    description: 'crate-hashes `narrow`: per-crate Cargo.lock closure, root manifest without workspace dependencies, and only this job''s workflow block and actions.'
+    required: false
+    default: "false"
+  timings:
+    description: "Pass `--timings` to the archive build ('true' or 'false'); the report lands in the target dir's cargo-timings/."
+    required: false
+    default: "false"
   features:
     description: 'Cargo feature arguments appended to the package selection.'
     required: false
@@ -130,6 +138,7 @@ runs:
           ${{ inputs.extra-paths }}
           ${{ inputs.ui == 'true' && '*: ui' || '' }}
         slices: ${{ inputs.slices }}
+        narrow: ${{ inputs.narrow }}
         force: ${{ (inputs.force == 'true' || github.event.inputs.force == 'true') && 'true' || 'false' }}
         endpoint: ${{ inputs.sccache-endpoint }}
         access-key: ${{ inputs.sccache-access-key }}
@@ -206,6 +215,7 @@ runs:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
         coverage: ${{ inputs.coverage }}
+        timings: ${{ inputs.timings }}
     - name: Write crate selection
       shell: bash
       env:

@@ -4,7 +4,7 @@
 # WORKFLOW_FILE (calling workflow path; GITHUB_WORKFLOW_REF when empty),
 # EXTRA_PATHS (lines of `crate: path [path...]`; `*` applies to every crate),
 # SLICES (lines of `path: jq-filter`, run with $crate over the committed file
-# and hashed into that crate alone).
+# and hashed into that crate alone), NARROW (`true`: see action.yml `narrow`).
 # Literal include!/include_str!/include_bytes!/include_dir!/sqlx::migrate!/
 # #[folder] targets outside a crate are added to it automatically. Any
 # unresolvable input (workflow file, path, crate, include) fails the run rather
@@ -271,15 +271,79 @@ while IFS= read -r file; do
   done < <(grep -nE "$embed_macro_re|#\\[folder" <<< "$stripped" || true)
 done < <(git grep -lE "(^|[^A-Za-z0-9_])${embed_macro_re#\\b}|#\\[folder" -- '*.rs' || true)
 
-common=$(
-  {
-    echo "image=${IMAGE:-}"
-    echo "workflow=$workflow_blob"
-    echo "actions=$actions"
-    rustc -vV 2>/dev/null || true
-    git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml
-  } | sha256sum | cut -d' ' -f1
-)
+narrow=$(dirname "$0")/narrow.pl
+declare -A lock_of meta_of
+if [ "${NARROW:-false}" = true ]; then
+  if [ -z "${GITHUB_JOB:-}" ]; then
+    echo "::error title=crate-hashes::narrow needs GITHUB_JOB to pick the calling job's block" >&2
+    exit 1
+  fi
+  job_text=$(git show ":$workflow" | perl "$narrow" job "$GITHUB_JOB")
+  shared=$(cd "$(dirname "$0")/../.." && pwd)
+  mapfile -t queue < <(grep -oE 'argyle-labs/\.github/\.github/actions/[A-Za-z0-9_-]+@' <<< "$job_text" \
+    | sed -E 's#.*actions/([^@]+)@#\1#' | sort -u)
+  if [ "${#queue[@]}" -eq 0 ]; then
+    echo "::error title=crate-hashes::narrow found no shared actions in job '$GITHUB_JOB'" >&2
+    exit 1
+  fi
+  declare -A seen=()
+  while ((${#queue[@]})); do
+    a=${queue[0]}
+    queue=("${queue[@]:1}")
+    [ -n "${seen[$a]:-}" ] && continue
+    if [ ! -d "$shared/actions/$a" ]; then
+      echo "::error title=crate-hashes::job '$GITHUB_JOB' uses '$a', which is not a shared action" >&2
+      exit 1
+    fi
+    seen[$a]=1
+    while IFS= read -r dep; do
+      queue+=("$dep")
+    done < <(grep -rhoE 'argyle-labs/\.github/\.github/actions/[A-Za-z0-9_-]+@|GITHUB_ACTION_PATH}?/\.\./[A-Za-z0-9_-]+/' "$shared/actions/$a" \
+      | sed -E 's#.*actions/([^@]+)@#\1#; s#.*/\.\./([^/]+)/#\1#')
+  done
+  actions=$( {
+    cd "$shared/actions" && printf '%s\0' "${!seen[@]}" | LC_ALL=C sort -z | xargs -0 -I{} find {} -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+    cd "$shared" && find lib -type f -print0 2>/dev/null | LC_ALL=C sort -z | xargs -0 -r sha256sum
+  } | sha256sum | cut -d' ' -f1)
+  workflow_blob="job $GITHUB_JOB $(sha256sum <<< "$job_text" | cut -d' ' -f1)"
+  root_manifest=$(git show ":./Cargo.toml" | perl "$narrow" manifest | sha256sum | cut -d' ' -f1)
+  mapfile -t names < <(cut -f1 <<< "$members")
+  while IFS=$'\t' read -r name h; do
+    lock_of[$name]=$h
+  done < <(git show ":./Cargo.lock" | perl "$narrow" lock "${names[@]}")
+  while IFS=$'\t' read -r name h; do
+    meta_of[$name]=$h
+  done < <(jq -r '.workspace_members as $ids
+    | .packages[] | select(.id as $id | $ids | index($id))
+    | [.name, (del(.id, .manifest_path) | .targets |= map(del(.src_path)) | .dependencies |= map(del(.path)) | tojson)]
+    | @tsv' <<< "$meta" | while IFS=$'\t' read -r name json; do printf '%s\t%s\n' "$name" "$(sha256sum <<< "$json" | cut -d' ' -f1)"; done)
+  for n in "${names[@]}"; do
+    if [ -z "${lock_of[$n]:-}" ] || [ -z "${meta_of[$n]:-}" ]; then
+      echo "::error title=crate-hashes::narrow could not resolve '$n' in Cargo.lock or cargo metadata" >&2
+      exit 1
+    fi
+  done
+  common=$(
+    {
+      echo "image=${IMAGE:-}"
+      echo "workflow=$workflow_blob"
+      echo "actions=$actions"
+      echo "manifest=$root_manifest"
+      rustc -vV 2>/dev/null || true
+      git ls-files -s -- ':(glob)rust-toolchain*' .cargo/config.toml
+    } | sha256sum | cut -d' ' -f1
+  )
+else
+  common=$(
+    {
+      echo "image=${IMAGE:-}"
+      echo "workflow=$workflow_blob"
+      echo "actions=$actions"
+      rustc -vV 2>/dev/null || true
+      git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml
+    } | sha256sum | cut -d' ' -f1
+  )
+fi
 
 declare -A own slice_of
 while IFS=$'\t' read -r name dir; do
@@ -308,6 +372,7 @@ while IFS=$'\t' read -r name dir; do
       git ls-files -s -- "$dir" ${excludes[@]+"${excludes[@]}"}
       extras=(${extra_all[@]+"${extra_all[@]}"} ${mine[@]+"${mine[@]}"})
       [ "${#extras[@]}" -eq 0 ] || git ls-files -s -- ${extras[@]+"${extras[@]}"}
+      [ -z "${meta_of[$name]:-}" ] || echo "meta=${meta_of[$name]}"
     } | sha256sum | cut -d' ' -f1
   )
 done <<< "$members"
@@ -323,6 +388,7 @@ while IFS=$'\t' read -r name _; do
       echo "common=$common"
       echo "own=${own[$name]}"
       printf '%s' "${slice_of[$name]}"
+      [ -z "${lock_of[$name]:-}" ] || echo "lock=${lock_of[$name]}"
       while IFS= read -r d; do
         if [ -n "$d" ]; then echo "dep $d=${own[$d]}"; fi
       done <<< "$deps"
