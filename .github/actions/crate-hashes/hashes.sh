@@ -2,7 +2,9 @@
 # Prints a JSON map crate -> sha256 of every input that can change that crate's
 # build or test result. Run from the workspace root. Env: IMAGE (CI image tag),
 # WORKFLOW_FILE (calling workflow path; GITHUB_WORKFLOW_REF when empty),
-# EXTRA_PATHS (lines of `crate: path [path...]`; `*` applies to every crate).
+# EXTRA_PATHS (lines of `crate: path [path...]`; `*` applies to every crate),
+# SLICES (lines of `path: jq-filter`, run with $crate over the committed file
+# and hashed into that crate alone).
 # Literal include!/include_str!/include_bytes!/include_dir!/sqlx::migrate!/
 # #[folder] targets outside a crate are added to it automatically. Any
 # unresolvable input (workflow file, path, crate, include) fails the run rather
@@ -81,6 +83,24 @@ while IFS= read -r line; do
     extra[$key]="${extra[$key]:-} ${paths[*]}"
   fi
 done <<< "${EXTRA_PATHS:-}"
+
+slice_paths=()
+slice_filters=()
+while IFS= read -r line; do
+  [ -n "${line//[[:space:]]/}" ] || continue
+  path=$(tr -d '[:space:]' <<< "${line%%:*}")
+  filter=${line#*:}
+  if [[ "$line" != *:* ]] || [ -z "$path" ] || [ -z "${filter//[[:space:]]/}" ]; then
+    echo "::error title=crate-hashes::slices line is not \`path: jq-filter\`: $line" >&2
+    exit 1
+  fi
+  if ! git cat-file -e ":./$path" 2>/dev/null; then
+    echo "::error title=crate-hashes::slices path '$path' is not a tracked file" >&2
+    exit 1
+  fi
+  slice_paths+=("$path")
+  slice_filters+=("$filter")
+done <<< "${SLICES:-}"
 
 # Literal include!/include_str!/include_bytes!, include_dir!, sqlx::migrate! and
 # rust-embed #[folder] targets outside their crate's directory count as that
@@ -261,7 +281,7 @@ common=$(
   } | sha256sum | cut -d' ' -f1
 )
 
-declare -A own
+declare -A own slice_of
 while IFS=$'\t' read -r name dir; do
   # A member nested inside another member's directory is that member's input,
   # not this one's.
@@ -271,6 +291,15 @@ while IFS=$'\t' read -r name dir; do
       excludes+=(":(exclude)$other")
     fi
   done <<< "$members"
+  slices=""
+  for i in "${!slice_paths[@]}"; do
+    if ! slice=$(git show ":./${slice_paths[i]}" | jq -cS --arg crate "$name" "${slice_filters[i]}"); then
+      echo "::error title=crate-hashes::slices filter for '${slice_paths[i]}' failed on crate '$name'" >&2
+      exit 1
+    fi
+    slices+="slice ${slice_paths[i]}=$(sha256sum <<< "$slice" | cut -d' ' -f1)"$'\n'
+  done
+  slice_of[$name]=$slices
   read -ra mine <<< "${extra[$name]:-}"
   unset "extra[$name]"
   # Excludes apply to the crate dir only, never to its extra paths.
@@ -293,6 +322,7 @@ while IFS=$'\t' read -r name _; do
     {
       echo "common=$common"
       echo "own=${own[$name]}"
+      printf '%s' "${slice_of[$name]}"
       while IFS= read -r d; do
         if [ -n "$d" ]; then echo "dep $d=${own[$d]}"; fi
       done <<< "$deps"

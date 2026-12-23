@@ -22,6 +22,15 @@ inputs:
       a crate are added automatically.
     required: false
     default: ""
+  slices:
+    description: >
+      Per-crate slices of shared files, one `path: jq-filter` per line. The
+      filter runs over the committed file with `$crate` bound to each crate
+      name; its output is hashed into that crate's hash only, so dependents do
+      not inherit it (e.g. `.config/lint-baseline.json: [.[][$crate]]`). A
+      missing path or failing filter fails the run.
+    required: false
+    default: ""
   workflow-file:
     description: >
       Calling workflow path relative to the repo root (not working-directory),
@@ -48,6 +57,7 @@ runs:
       env:
         IMAGE: ${{ inputs.image }}
         EXTRA_PATHS: ${{ inputs.extra-paths }}
+        SLICES: ${{ inputs.slices }}
         WORKFLOW_FILE: ${{ inputs.workflow-file }}
         CARGO_HTTP_MULTIPLEXING: "false"
         CARGO_NET_RETRY: "10"

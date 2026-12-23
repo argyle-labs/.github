@@ -35,6 +35,18 @@ inputs:
     description: 'check: `true` always reports a miss (forced full run).'
     required: false
     default: "false"
+  wait-seconds:
+    description: 'check: on a miss, poll for the markers this long (an identical tree is mid-run elsewhere). 0 checks once.'
+    required: false
+    default: "0"
+  wait-sha:
+    description: 'check: commit of the run being waited on; its combined status ending in failure or error stops the wait early.'
+    required: false
+    default: ""
+  token:
+    description: 'check: token that can read commit statuses, for `wait-sha`.'
+    required: false
+    default: ""
   endpoint:
     description: 'S3 cache host:port (vars.SCCACHE_ENDPOINT); http:// is assumed when no scheme is given.'
     required: false
@@ -80,6 +92,9 @@ runs:
         HASH: ${{ inputs.hash }}
         ALSO: ${{ inputs.also-require }}
         FORCE: ${{ inputs.force }}
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+        WAIT_SHA: ${{ inputs.wait-sha }}
+        STATUS_TOKEN: ${{ inputs.token }}
         ENDPOINT: ${{ inputs.endpoint }}
         BUCKET: ${{ inputs.bucket }}
         S3_REGION: ${{ inputs.region || env.SCCACHE_REGION || 'garage' }}
@@ -112,15 +127,42 @@ runs:
           echo "forced full run"
           exit 0
         fi
-        sha=""
-        for j in $JOB $ALSO; do
-          code=$(s3 -o "$body" -w '%{http_code}' "$(url "$j")") || code=err
-          case "$code" in
-            200) [ "$j" = "$JOB" ] && sha=$(head -c 64 "$body" | tr -cd '0-9a-f') ;;
-            404) echo "no $j pass for $HASH"; exit 0 ;;
-            *) echo "::warning title=ci-pass cache error::$j lookup failed (HTTP $code); running in full"; exit 0 ;;
+        lookup() {
+          sha=""
+          for j in $JOB $ALSO; do
+            code=$(s3 -o "$body" -w '%{http_code}' "$(url "$j")") || code=err
+            case "$code" in
+              200) [ "$j" = "$JOB" ] && sha=$(head -c 64 "$body" | tr -cd '0-9a-f') ;;
+              404) echo "no $j pass for $HASH"; return 1 ;;
+              *) echo "::warning title=ci-pass cache error::$j lookup failed (HTTP $code); running in full"; return 2 ;;
+            esac
+          done
+        }
+        producer_state() {
+          [ -n "$WAIT_SHA" ] && [ -n "$STATUS_TOKEN" ] || return 0
+          curl -sS --max-time 10 -H "Authorization: token $STATUS_TOKEN" \
+            "${GITHUB_SERVER_URL%/}/api/v1/repos/$GITHUB_REPOSITORY/commits/$WAIT_SHA/status" 2>/dev/null \
+            | jq -r '.state // empty' 2>/dev/null
+        }
+        [[ "$WAIT_SECONDS" =~ ^[0-9]+$ ]] || WAIT_SECONDS=0
+        deadline=$((SECONDS + WAIT_SECONDS))
+        while :; do
+          lookup
+          rc=$?
+          [ "$rc" -eq 1 ] && [ "$SECONDS" -lt "$deadline" ] || break
+          state=$(producer_state)
+          case "$state" in
+            failure|error)
+              echo "${WAIT_SHA} finished with $state; not waiting for its pass"
+              lookup
+              rc=$?
+              break
+              ;;
           esac
+          echo "waiting for the $JOB pass from ${WAIT_SHA:-an identical run} (${state:-status unknown}, $((deadline - SECONDS))s left)"
+          sleep 15
         done
+        [ "$rc" -eq 0 ] || exit 0
         echo "hit=true" >> "$GITHUB_OUTPUT"
         echo "sha=$sha" >> "$GITHUB_OUTPUT"
         echo "pass cache hit for $JOB${ALSO:+ (+ $ALSO)} at $HASH from ${sha:-unknown}"
