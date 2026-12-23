@@ -67,6 +67,13 @@ inputs:
     description: 'Run `cargo test --doc` after the archive build, reusing its compiled crates.'
     required: false
     default: "true"
+  run-tests:
+    description: >
+      Run the archive's tests in this job instead of uploading it for
+      job-rust-test. Test passes are not recorded here: record `test-job`
+      markers for `tested` against `hashes` once every required job passed.
+    required: false
+    default: "false"
   size-check:
     description: 'Run plugin-size-check on default-branch pushes (which record their build) and on PRs that change size-budget.toml: release-profile bin size vs the newest default-branch build recorded for the PR base branch (same image, rustc, toolkit, profile), else a build of the PR base commit, else the latest release asset; dependency count vs the PR base; one PR comment.'
     required: false
@@ -88,6 +95,15 @@ outputs:
   packages:
     description: 'Cargo package arguments the test archive was built with (empty when nothing was selected); a later cargo invocation passing them and `features` reuses the build.'
     value: ${{ steps.sel.outputs.packages }}
+  hashes:
+    description: 'JSON crate -> hash the selection used.'
+    value: ${{ steps.sel.outputs.hashes }}
+  tested:
+    description: 'run-tests: JSON list of crates whose tests ran and passed here (`[]` when none ran).'
+    value: ${{ steps.tests.outputs.tested || '[]' }}
+  test-job:
+    description: 'Pass marker job kind for `tested` (e.g. `test-nocov`).'
+    value: ${{ steps.shards.outputs.jobs }}
 
 runs:
   using: composite
@@ -206,6 +222,7 @@ runs:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
         coverage: ${{ inputs.coverage }}
+        upload: ${{ inputs.run-tests == 'true' && 'false' || 'true' }}
     - name: Write crate selection
       shell: bash
       env:
@@ -395,6 +412,22 @@ runs:
           export LLVM_PROFILE_FILE="${RUNNER_TEMP:-/tmp}/doctest-%p-%m.profraw"
         fi
         cargo test --locked ${args[@]+"${args[@]}"} --doc
+    - name: Test (cargo nextest)
+      if: ${{ steps.sel.outputs.selection != '' && inputs.run-tests == 'true' }}
+      uses: argyle-labs/.github/.github/actions/cargo-test@main
+      with:
+        artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
+        download: 'false'
+        doctests: 'false'
+        nextest-args: --no-fail-fast --no-tests=pass
+        coverage: ${{ inputs.coverage }}
+    - name: Tested crates
+      id: tests
+      if: ${{ success() && steps.sel.outputs.selection != '' && inputs.run-tests == 'true' }}
+      shell: bash
+      env:
+        MISSING: ${{ steps.sel.outputs.missing }}
+      run: echo "tested=$(jq -c . <<< "$MISSING")" >> "$GITHUB_OUTPUT"
     - name: Plugin size check
       if: ${{ steps.size.outputs.run == 'true' }}
       uses: argyle-labs/.github/.github/actions/plugin-size-check@main
