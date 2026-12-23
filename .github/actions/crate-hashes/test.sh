@@ -111,6 +111,64 @@ echo paren > shared/paren.txt
 printf '%s\n' 'const S: (&str, &str) = (include_str!(' '  "../../shared/paren.txt"), "(");' 'const T: u8 = 0;' > d/src/lib.rs
 git add -A
 check d shared/paren.txt
+mkdir -p cfg
+printf '%s\n' '{"linux":{"a":{"l":{"x":1}},"b":{"l":{"y":1}}},"macos":{"a":{"l":{"x":2}}}}' > cfg/baseline.json
+git add -A
+# shellcheck disable=SC2016 # literal jq variable
+slice_run() { SLICES='cfg/baseline.json: [.[][$crate]]' run; }
+slice_edit() {
+  local want=$1 edit=$2 before after c moved=""
+  before=$(slice_run)
+  jq -c "$edit" cfg/baseline.json > cfg/baseline.tmp && mv cfg/baseline.tmp cfg/baseline.json
+  git add -A
+  after=$(slice_run)
+  for c in a b c d; do
+    [ "$(jq -r --arg c "$c" '.[$c]' <<< "$before")" = "$(jq -r --arg c "$c" '.[$c]' <<< "$after")" ] || moved+="$c "
+  done
+  if [ "$moved" = "$want" ]; then
+    echo "ok: slice edit '$edit' moves only: ${want:-none}"
+  else
+    echo "FAIL: slice edit '$edit' moved '${moved}', want '${want}'" >&2
+    fail=1
+  fi
+}
+if [ "$(run)" = "$(SLICES='' run)" ]; then
+  echo "ok: no slices leaves hashes unchanged"
+else
+  echo "FAIL: empty slices changed hashes" >&2
+  fail=1
+fi
+slice_edit 'a ' '.linux.a.l.x = 5'
+slice_edit 'a ' '.macos.a.l.z = 1'
+slice_edit 'b ' '.linux.b.l.y = 7'
+slice_edit 'c ' '.linux.c = {"l":{"w":1}}'
+slice_edit '' '.linux.zz = {"l":{"w":1}}'
+before=$(run)
+echo '{"other": 1}' > cfg/unsliced.json
+git add -A
+slice_edit '' '.'
+if [ "$before" = "$(run)" ]; then
+  echo "ok: untracked-by-slice file outside crates moves nothing"
+else
+  echo "FAIL: a file no crate names moved hashes" >&2
+  fail=1
+fi
+slices_expect_fail() {
+  local name=$1 slices=$2 err=$3 errs
+  if errs=$(SLICES=$slices run 2>&1 >/dev/null); then
+    echo "FAIL: $name should fail" >&2
+    fail=1
+  elif [[ "$errs" == *"$err"* ]]; then
+    echo "ok: $name (fail)"
+  else
+    echo "FAIL: $name failed without '$err': $errs" >&2
+    fail=1
+  fi
+}
+slices_expect_fail 'untracked slice path' 'cfg/missing.json: .' 'is not a tracked file'
+slices_expect_fail 'slice line without filter' 'cfg/baseline.json:' 'slices line is not'
+slices_expect_fail 'failing slice filter' 'cfg/baseline.json: error("x")' 'slices filter'
+
 filler=()
 for _ in $(seq 1500); do filler+=('const Z: u8 = 0;'); done
 t0=$(date +%s)

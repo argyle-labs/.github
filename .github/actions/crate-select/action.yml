@@ -25,6 +25,10 @@ inputs:
     description: 'crate-hashes `extra-paths`: lines of `crate: path [path...]`, `*` for every crate.'
     required: false
     default: ""
+  slices:
+    description: 'crate-hashes `slices`: lines of `path: jq-filter` hashed into each crate alone.'
+    required: false
+    default: ""
   hashes:
     description: 'JSON crate -> hash to use instead of computing it (an earlier job''s, so one run selects against one set of hashes).'
     required: false
@@ -71,6 +75,7 @@ runs:
         image: ${{ inputs.image }}
         workflow-file: ${{ inputs.workflow-file }}
         extra-paths: ${{ inputs.extra-paths }}
+        slices: ${{ inputs.slices }}
     - name: Check pass cache
       id: pass
       uses: argyle-labs/.github/.github/actions/ci-pass-cache@main

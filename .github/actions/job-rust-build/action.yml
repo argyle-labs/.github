@@ -27,6 +27,10 @@ inputs:
     description: 'crate-hashes `extra-paths`: lines of `crate: path [path...]` hashed as that crate''s own files, `*` for every crate.'
     required: false
     default: ""
+  slices:
+    description: 'crate-hashes `slices`: lines of `path: jq-filter` hashed into each crate alone (e.g. that crate''s entries of a shared lint baseline).'
+    required: false
+    default: ""
   features:
     description: 'Cargo feature arguments appended to the package selection.'
     required: false
@@ -125,6 +129,7 @@ runs:
         extra-paths: |
           ${{ inputs.extra-paths }}
           ${{ inputs.ui == 'true' && '*: ui' || '' }}
+        slices: ${{ inputs.slices }}
         force: ${{ (inputs.force == 'true' || github.event.inputs.force == 'true') && 'true' || 'false' }}
         endpoint: ${{ inputs.sccache-endpoint }}
         access-key: ${{ inputs.sccache-access-key }}
