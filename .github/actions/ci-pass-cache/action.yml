@@ -150,7 +150,7 @@ runs:
           rc=0
           lookup || rc=$?
           [ "$rc" -eq 1 ] && [ "$SECONDS" -lt "$deadline" ] || break
-          state=$(producer_state)
+          state=$(producer_state) || state=""
           case "$state" in
             failure|error)
               echo "${WAIT_SHA} finished with $state; not waiting for its pass"
