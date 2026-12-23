@@ -85,6 +85,18 @@ runs:
           exit 1
         fi
 
+        gh_api() {
+          local body hdr code
+          body=$(mktemp); hdr=$(mktemp)
+          code=$(curl -sS -o "$body" -D "$hdr" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$@") || { rm -f "$body" "$hdr"; return 1; }
+          if [ "$code" -ge 400 ]; then
+            echo "::error::GitHub API ${code}: $(jq -r '.message // empty' "$body" 2>/dev/null) $(jq -r '.documentation_url // empty' "$body" 2>/dev/null)" >&2
+            grep -i '^x-accepted-github-permissions:' "$hdr" | sed 's/^/  needs: /' >&2 || true
+            rm -f "$body" "$hdr"; return 1
+          fi
+          cat "$body"; rm -f "$body" "$hdr"
+        }
+
         existing=$(curl -fsS ${auth[@]+"${auth[@]}"} "${rel_api}/tags/${TAG}" 2>/dev/null || echo "")
         rel_id=$(echo "$existing" | jq -r '.id // empty' 2>/dev/null || true)
 
@@ -96,13 +108,13 @@ runs:
 
         if [ -n "$rel_id" ]; then
           echo "→ updating existing GitHub release id=$rel_id ($TAG)"
-          curl -fsS ${auth[@]+"${auth[@]}"} -X PATCH -d "$body_json" "${rel_api}/${rel_id}" >/dev/null
+          gh_api -X PATCH -d "$body_json" "${rel_api}/${rel_id}" >/dev/null
           for aid in $(echo "$existing" | jq -r '.assets[]?.id // empty'); do
             curl -fsS ${auth[@]+"${auth[@]}"} -X DELETE "${rel_api}/assets/${aid}" >/dev/null || true
           done
         else
           echo "→ creating GitHub release ($TAG)"
-          created=$(curl -fsS ${auth[@]+"${auth[@]}"} -X POST -d "$body_json" "$rel_api")
+          created=$(gh_api -X POST -d "$body_json" "$rel_api")
           rel_id=$(echo "$created" | jq -r '.id')
         fi
         if [ -z "$rel_id" ] || [ "$rel_id" = "null" ]; then
@@ -115,7 +127,7 @@ runs:
           [ -f "$f" ] || continue
           name=$(basename "$f")
           echo "  ↑ $name"
-          curl -fsS ${auth[@]+"${auth[@]}"} -H "Content-Type: application/octet-stream" \
+          gh_api -H "Content-Type: application/octet-stream" \
             --data-binary "@${f}" \
             "${up}/repos/${REPO}/releases/${rel_id}/assets?name=${name}" >/dev/null
           count=$((count+1))
