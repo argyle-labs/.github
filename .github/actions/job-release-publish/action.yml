@@ -40,6 +40,16 @@ inputs:
     description: 'GitHub token for the mirror (pass `secrets.GH_RELEASE_TOKEN`).'
     required: false
     default: ""
+  signing-key:
+    description: >-
+      minisign secret key for orca release binaries (pass
+      `secrets.ORCA_RELEASE_SIGNING_KEY`). Every binary gets a `.minisig` whose
+      trusted comment is `artifact=<name> version=<v> sha256=<hex>`, verified
+      against the argyle-labs release key before publishing. Empty publishes
+      the release unsigned, and orca never rolls an unsigned release out
+      automatically.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -113,6 +123,16 @@ runs:
         [ "$bad" = 0 ] || exit 1
         find release-assets -type f -name 'orca-*' ! -name '*.sha256' -exec chmod +x {} +
         echo "── release-assets ──"; ls -la release-assets
+    - name: Sign release binaries (minisign)
+      shell: bash
+      env:
+        RELEASE_SIGNING_KEY: ${{ inputs.signing-key }}
+        VERSION: ${{ steps.rel.outputs.version }}
+        TARGETS: ${{ inputs.targets }}
+        MINISIGN_VERSION: "0.12"
+        MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
+        RELEASE_SIGNING_PUBKEY: RWTVrqFS7EuVqssBkmxckIHagYOZcLz4beDvFcAxtiDSqqVvl3fjobl4
+      run: "$GITHUB_ACTION_PATH/sign.sh"
     # build-target writes the version into Cargo.toml only for the build; commit
     # it so the tag points at source whose workspace version == the tag (git-dep
     # consumers pinning ?tag= resolve the right version).
