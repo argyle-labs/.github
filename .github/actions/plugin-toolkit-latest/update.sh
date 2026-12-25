@@ -83,6 +83,8 @@ if [ "${#manifests[@]}" -gt 0 ]; then
   done < <(perl -ne 'print "$1\n" while /(?:package\s*=\s*"|^\s*|dependencies\.)(orca-[a-z0-9-]+)(?="|\s*=|\])/g' "${manifests[@]}" | sort -u)
 fi
 
+git_main='git+https://github.com/argyle-labs/orca?branch=main#'
+git_deps=()
 pins=()
 plain=()
 v=${VERSION:-}
@@ -94,6 +96,9 @@ for p in "${crates[@]}"; do
     echo "$p: not in Cargo.lock; skipping"; continue
   fi
   src=${found[0]#* }
+  case "$src" in
+    "$git_main"*) echo "$p: git dependency on argyle-labs/orca main; building what the manifest declares"; git_deps+=("$p"); continue ;;
+  esac
   case "$src" in
     sparse+*) ;;
     *) [ -z "${VERSION:-}" ] || { echo "::error::$p comes from ${src/#-/a path or workspace member}, not a registry; cannot pin it to $VERSION"; exit 1; } ;;
@@ -123,7 +128,7 @@ for p in ${plain[@]+"${plain[@]}"}; do
   retry cargo update -p "$p"
 done
 
-if [ -n "${VERSION:-}" ]; then
+if [ -n "${VERSION:-}" ] && [ "${#git_deps[@]}" -eq 0 ]; then
   stray=$(awk -v want="$VERSION" '
     function flush() { if (n ~ /^orca-/ && (v != want || s !~ /^sparse\+/)) print n "@" v (s ~ /^sparse\+/ ? "" : " (" (s == "" ? "path" : s) ")") }
     /^\[\[package\]\]/ { flush(); n = v = s = ""; next }

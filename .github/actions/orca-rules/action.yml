@@ -1,8 +1,8 @@
 name: orca rules
 description: >
-  Checks out argyle-labs/orca at the version this repo's Cargo.lock pins for
-  orca-plugin-toolkit (raised to `orca-version-floor` and to the minimum in
-  resolve-version.mjs) into `$RUNNER_TEMP/orca`; in argyle-labs/orca itself
+  Checks out argyle-labs/orca at the main commit this repo's Cargo.lock locks
+  orca-plugin-toolkit to, or, for a registry pin, at that version raised to
+  `orca-version-floor` and the minimum in resolve-version.mjs, into `$RUNNER_TEMP/orca`; in argyle-labs/orca itself
   the workspace is the rules root. Then it installs `tools` with that orca's
   `scripts/install-lint-tools.sh --dest "$RUNNER_TEMP/bin"`, prepends that
   directory to PATH, and verifies each tool resolves there at orca's pinned
@@ -19,7 +19,7 @@ inputs:
 
 outputs:
   version:
-    description: 'orca version the rules come from.'
+    description: 'orca version the rules come from (main@<sha> for a git dependency).'
     value: ${{ steps.orca.outputs.version }}
   root:
     description: 'orca checkout holding the rules.'
@@ -45,7 +45,7 @@ runs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: argyle-labs/orca
-        ref: refs/tags/v${{ steps.orca.outputs.version }}
+        ref: ${{ steps.orca.outputs.ref }}
         path: .orca-lint
     - name: Use the orca workspace as rules
       id: self
@@ -63,9 +63,9 @@ runs:
       run: |
         set -euo pipefail
         for f in lint/orca-lint.sh lint/deny-config.ts lint/rules/deny.toml scripts/install-lint-tools.sh; do
-          [ -f ".orca-lint/$f" ] || { echo "::error::orca v$VERSION has no $f; bump orca-plugin-toolkit"; exit 1; }
+          [ -f ".orca-lint/$f" ] || { echo "::error::orca $VERSION has no $f; bump orca-plugin-toolkit"; exit 1; }
         done
-        grep -q -- '--dest)' .orca-lint/scripts/install-lint-tools.sh || { echo "::error::orca v$VERSION install-lint-tools.sh lacks --dest; release an orca version whose install-lint-tools.sh supports --dest and raise MINIMUM_VERSION in orca-rules/resolve-version.mjs"; exit 1; }
+        grep -q -- '--dest)' .orca-lint/scripts/install-lint-tools.sh || { echo "::error::orca $VERSION install-lint-tools.sh lacks --dest; release an orca version whose install-lint-tools.sh supports --dest and raise MINIMUM_VERSION in orca-rules/resolve-version.mjs"; exit 1; }
         mv .orca-lint "$RUNNER_TEMP/orca"
         echo "root=$RUNNER_TEMP/orca" >> "$GITHUB_OUTPUT"
     - name: Install lint tools
