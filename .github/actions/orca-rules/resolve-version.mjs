@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
-const MINIMUM_VERSION = "0.2.8-rc.3";
+const MINIMUM_VERSION = "0.2.8";
+const GIT_SOURCE = /^git\+https:\/\/github\.com\/argyle-labs\/orca\?branch=main#([0-9a-f]{40})$/;
 const TOOLKIT_SOURCE = "sparse+https://gitea.scottkey.me/api/packages/argyle-labs/cargo/";
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -28,23 +29,40 @@ function compare(left, right) {
   return comparePre(a.pre, b.pre);
 }
 
-function lockedToolkitVersions(path) {
+function lockedToolkit(path) {
   if (!existsSync(path)) return [];
   return readFileSync(path, "utf8")
     .split(/^\[\[package\]\]$/m)
     .filter((block) => /^name = "orca-plugin-toolkit"$/m.test(block))
     .map((block) => {
       const source = /^source = "([^"]+)"$/m.exec(block)?.[1] ?? "";
-      if (source !== TOOLKIT_SOURCE) throw new Error(`orca-plugin-toolkit in Cargo.lock must come from ${TOOLKIT_SOURCE}, got: ${source || "none"}`);
+      const sha = GIT_SOURCE.exec(source)?.[1];
+      if (sha !== undefined) return { sha };
+      if (source !== TOOLKIT_SOURCE) {
+        throw new Error(`orca-plugin-toolkit in Cargo.lock must come from git+https://github.com/argyle-labs/orca?branch=main or ${TOOLKIT_SOURCE}, got: ${source || "none"}`);
+      }
       const version = /^version = "([^"]+)"$/m.exec(block)?.[1];
       if (version === undefined) throw new Error("orca-plugin-toolkit in Cargo.lock has no version");
-      return version;
+      return { version };
     });
 }
 
 const floor = process.env.ORCA_VERSION_FLOOR ?? "";
-const candidates = [MINIMUM_VERSION, ...lockedToolkitVersions("Cargo.lock"), ...(floor === "" ? [] : [floor])];
-candidates.forEach(parse);
-const version = candidates.sort(compare).at(-1);
+const locked = lockedToolkit("Cargo.lock");
+const shas = locked.flatMap(({ sha }) => (sha === undefined ? [] : [sha]));
+let version;
+let ref;
+if (shas.length > 0) {
+  if (shas.length !== locked.length) throw new Error("orca-plugin-toolkit in Cargo.lock mixes git and registry sources");
+  if (new Set(shas).size !== 1) throw new Error(`orca-plugin-toolkit in Cargo.lock is locked at several commits: ${shas.join(", ")}`);
+  // The rules must match the toolkit commit the plugin builds against; the version floor does not apply.
+  version = `main@${shas[0]}`;
+  ref = shas[0];
+} else {
+  const candidates = [MINIMUM_VERSION, ...locked.map(({ version: v }) => v), ...(floor === "" ? [] : [floor])];
+  candidates.forEach(parse);
+  version = candidates.sort(compare).at(-1);
+  ref = `refs/tags/v${version}`;
+}
 console.log(`orca rules version: ${version}`);
-appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nref=${ref}\n`);

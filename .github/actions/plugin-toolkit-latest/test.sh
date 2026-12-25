@@ -238,4 +238,25 @@ mkdir "$root/nolock"
 run "$root/nolock" && rc=0 || rc=$?
 is 'no lock: exit 0' "$rc" 0
 
+gitdeps='[dependencies]
+plugin-toolkit = { git = "https://github.com/argyle-labs/orca", branch = "main", package = "orca-plugin-toolkit", default-features = false }
+
+[build-dependencies]
+plugin-toolkit-build = { git = "https://github.com/argyle-labs/orca", branch = "main", package = "orca-plugin-toolkit-build" }'
+sha=e0fec0465732cc67f314e544684f68bce4f9c99e
+for want in "" 0.2.1; do
+  dir=$(fixture "git-main${want:+-version}" "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$sha")
+  cp "$dir/Cargo.toml" "$root/git-main.toml"
+  : > "$CARGO_LOG"; : > "$root/out"
+  (cd "$dir" && VERSION=$want GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null) && rc=0 || rc=$?
+  is "git main${want:+ with VERSION}: exit 0" "$rc" 0
+  is "git main${want:+ with VERSION}: no cargo calls" "$(cat "$CARGO_LOG")" ''
+  is "git main${want:+ with VERSION}: manifest untouched" "$(cmp -s "$dir/Cargo.toml" "$root/git-main.toml" && echo same)" same
+done
+
+dir=$(fixture git-other-branch "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=dev#$sha")
+: > "$CARGO_LOG"
+(cd "$dir" && VERSION=0.2.1 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null 2>&1) && rc=0 || rc=$?
+is 'git other branch with VERSION: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+
 exit "$fail"
