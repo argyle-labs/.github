@@ -201,7 +201,7 @@ runs:
       run: echo "Unchanged — reusing build + test pass for every crate" | tee -a "$GITHUB_STEP_SUMMARY"
     - name: Set up Rust (toolchain, sccache)
       if: ${{ steps.sel.outputs.selection != '' || steps.size.outputs.run == 'true' }}
-      uses: argyle-labs/.github/.github/actions/rust-setup@main
+      uses: argyle-labs/.github/.github/actions/rust-setup@ci/version-out-of-compile
       with:
         drop-cargo-config: ${{ inputs.drop-cargo-config }}
         fast-linker: 'true'
