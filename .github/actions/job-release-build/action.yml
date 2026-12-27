@@ -40,6 +40,18 @@ inputs:
     description: 'S3 cache secret key (pass `secrets.SCCACHE_S3_SECRET_KEY`).'
     required: false
     default: ""
+  target-cache-profile:
+    description: 'rust-setup `target-cache-profile`: the persistent target dir slot label. Empty uses the job''s own target/.'
+    required: false
+    default: "release"
+  target-cache-budget-gb:
+    description: 'rust-setup `target-cache-budget-gb`.'
+    required: false
+    default: ""
+  target-cache-gid:
+    description: 'rust-setup `target-cache-gid`.'
+    required: false
+    default: ""
 
 outputs:
   artifact:
@@ -95,6 +107,10 @@ runs:
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
         sccache-secret-key: ${{ inputs.sccache-secret-key }}
+        target-cache-profile: ${{ inputs.target-cache-profile }}
+        target-cache-budget-gb: ${{ inputs.target-cache-budget-gb }}
+        target-cache-gid: ${{ inputs.target-cache-gid }}
+        target-cache-triple: ${{ inputs.target }}
     - name: Resolve bin list
       id: bins
       shell: bash
@@ -137,7 +153,7 @@ runs:
         while IFS= read -r bin; do
           [ -z "$bin" ] && continue
           if [ "$PROFILE" = full ]; then name="${bin}-${TARGET}"; else name="${bin}-${TAG}-${TARGET}"; fi
-          cp "target/${TARGET}/${BUILD_PROFILE}/${bin}" "${outdir}/${name}"
+          cp "${CARGO_TARGET_DIR:-target}/${TARGET}/${BUILD_PROFILE}/${bin}" "${outdir}/${name}"
           chmod +x "${outdir}/${name}"
           ( cd "$outdir" && shasum -a 256 "$name" > "${name}.sha256" )
         done <<< "$BINS"
