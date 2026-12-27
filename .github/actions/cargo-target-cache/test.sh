@@ -76,6 +76,17 @@ bash "$mtimes" "$slot" "$src" >/dev/null
 is 'unchanged file gets the last checkout mtime back' "$(mt "$src/same")" "$first"
 is 'changed file keeps a fresh mtime' "$([ "$(mt "$src/edit")" -gt "$first" ] && echo yes || echo no)" yes
 is 'new file is recorded' "$(grep -c "	new$" "$slot/.src-mtimes")" 1
+mkdir -p "$src/d"; printf e > "$src/d/f"
+git -C "$src" add . && git -C "$src" -c user.name=t -c user.email=t commit -qm three
+bash "$mtimes" "$slot" "$src" >/dev/null
+touch -t 202001010000 "$src/d"
+awk -F'\t' -v t="$first" 'BEGIN { OFS = "\t" } { $2 = t; print }' "$slot/.src-mtimes" > "$slot/x" && mv "$slot/x" "$slot/.src-mtimes"
+touch "$src/d"
+bash "$mtimes" "$slot" "$src" >/dev/null
+is 'unchanged directory gets the last checkout mtime back' "$(mt "$src/d")" "$first"
+printf z > "$src/same"
+bash "$mtimes" "$slot" "$src" >/dev/null
+is 'an uncommitted edit counts as changed' "$([ "$(mt "$src/same")" -gt "$first" ] && echo yes || echo no)" yes
 is 'not a repo is a no-op' "$(bash "$mtimes" "$slot" "$work/root" && echo ok)" ok
 
 exit "$fail"
