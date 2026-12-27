@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Already-published tag to rebuild: vX.Y.Z-rc.N or vX.Y.Z'
+        description: 'Already-published tag to rebuild: vX.Y.Z'
         type: string
         required: true
 
@@ -86,15 +86,3 @@ jobs:
           registry-user: ${{ secrets.CI_REGISTRY_USER }}
           registry-token: ${{ secrets.CI_REGISTRY_TOKEN }}
           github-token: ${{ secrets.GH_TOKEN }}
-
-  stable-draft:
-    needs: publish
-    runs-on: ubuntu-latest
-    concurrency:
-      group: ${{ github.repository }}-stable
-      cancel-in-progress: true
-    steps:
-      - uses: argyle-labs/.github/.github/actions/job-release-stable-draft@main
-        with:
-          tag: ${{ env.TAG }}
-          release-token: ${{ secrets.ORCA_RELEASE_TOKEN }}

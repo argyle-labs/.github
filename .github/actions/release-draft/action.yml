@@ -1,7 +1,6 @@
 name: Release draft (shared)
 description: >
-  Deletes every unpublished draft release of the same kind (prerelease or
-  stable), then creates a fresh draft `<repo> <tag>` at `target-commitish`. Drafts
+  Deletes every unpublished draft release, then creates a fresh draft `<repo> <tag>` at `target-commitish`. Drafts
   create no git tag and fire no `release: published`.
 
 inputs:
@@ -9,13 +8,13 @@ inputs:
     description: Gitea token with write on the repo.
     required: true
   tag:
-    description: Release tag, e.g. v0.2.1-rc.3.
+    description: Release tag, e.g. v0.2.1.
     required: true
   target-commitish:
     description: Commit the tag points at once published.
     required: true
   prerelease:
-    description: '"true" = draft RC; "false" = draft stable.'
+    description: '"true" = draft prerelease (beta once published); "false" = draft stable.'
     required: true
   body:
     description: Release notes (markdown).
