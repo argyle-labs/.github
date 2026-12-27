@@ -1,8 +1,8 @@
 name: Plugin release job — version
 description: >
-  The whole plugin `version` job: computes the next vX.Y.Z (stable) or
-  vX.Y.Z-rc.N (rc) from the latest tags via compute-version. Checks out the
-  repo itself (full history, for tags).
+  The whole plugin `version` job: computes the next plain vX.Y.Z from the
+  latest tags via compute-version; the rc channel publishes it as a
+  prerelease. Checks out the repo itself (full history, for tags).
 
 inputs:
   channel:
@@ -41,8 +41,6 @@ runs:
       env:
         BUMP: ${{ inputs.bump }}
         CHANNEL: ${{ inputs.channel }}
-        RC_VERSION: ${{ steps.cv.outputs.rc-version }}
-        RC_TAG: ${{ steps.cv.outputs.rc-tag }}
         STABLE_VERSION: ${{ steps.cv.outputs.stable-version }}
         STABLE_TAG: ${{ steps.cv.outputs.stable-tag }}
         PREVIOUS_STABLE: ${{ steps.cv.outputs.previous-stable }}

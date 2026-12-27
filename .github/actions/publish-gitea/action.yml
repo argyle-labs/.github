@@ -2,7 +2,7 @@ name: Publish Gitea release (canonical)
 description: >
   Create or update a release on Gitea (the CANONICAL forge) and upload every
   asset in a directory. Idempotent — re-running replaces the release's assets
-  in place. Used for the rolling rc-draft, the published RC (prerelease), and
+  in place. Used for the draft, the published prerelease, and
   the promoted stable. Talks to the runner's own Gitea API ($GITHUB_API_URL on
   act_runner), so it is instance-agnostic.
 
@@ -11,7 +11,7 @@ inputs:
     description: Gitea token with write on the repo (create release + upload assets).
     required: true
   tag:
-    description: Tag name for the release (e.g. v0.1.8-rc.9, or "next" for the rolling draft).
+    description: Tag name for the release (e.g. v0.1.8).
     required: true
   name:
     description: Release title.
@@ -24,7 +24,7 @@ inputs:
     description: Commit SHA the tag points at (for draft releases where the tag does not exist yet).
     required: true
   prerelease:
-    description: "true = mark as prerelease (RC); false = stable."
+    description: "true = mark as prerelease (beta); false = stable."
     required: false
     default: "true"
   draft:

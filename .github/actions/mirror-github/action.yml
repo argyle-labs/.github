@@ -18,7 +18,7 @@ inputs:
     description: Gitea token with read on the repo (resolves the canonical tag).
     required: true
   tag:
-    description: Tag name (e.g. v0.1.8-rc.9).
+    description: Tag name (e.g. v0.1.8).
     required: true
   name:
     description: Release title.
@@ -28,7 +28,7 @@ inputs:
     required: false
     default: ""
   prerelease:
-    description: "true = prerelease (RC); false = stable."
+    description: "true = prerelease (beta); false = stable."
     required: false
     default: "true"
   assets-dir:

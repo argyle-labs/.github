@@ -4,8 +4,8 @@ description: >
   fetches the prebuilt `ui-dist` when the repo has ui/package.json, then runs
   plugin-build (artifact `plugin-<target>`: <bin>-<tag>-<target> + .sha256).
   Linux targets run in the ci-rust container; darwin targets on the host.
-  Every tag, -rc. included, builds with the profile-* inputs and enforces the
-  size budget, so an rc ships the same binary as its stable.
+  Every tag builds with the profile-* inputs and enforces the size budget, so
+  a prerelease ships the same binary as its stable.
 
 inputs:
   target:

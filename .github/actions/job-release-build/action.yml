@@ -6,9 +6,8 @@ description: >
   tests it when the runner can exec it, and uploads `build-<target>`. Run in
   the `ci-rust` container; checks out the repo itself. Darwin targets use
   job-release-build-macos.
-  asset-profile full builds stable tags with Cargo.toml's release profile and
-  rc tags with its rc profile, or release when the tag's Cargo.toml has no
-  [profile.rc]; otherwise fat LTO, codegen-units 1, opt-level z.
+  asset-profile full builds with Cargo.toml's release profile; otherwise fat
+  LTO, codegen-units 1, opt-level z.
 
 inputs:
   target:
@@ -25,10 +24,6 @@ inputs:
     description: 'JSON array of bin names. Empty ([]) = every bin target in cargo metadata.'
     required: false
     default: "[]"
-  disable-lto-for-rc:
-    description: 'Deprecated no-op; asset-profile full rc builds use the Cargo.toml rc profile.'
-    required: false
-    default: "false"
   orca-fetch-token:
     description: 'Token for private git deps (pass `secrets.ORCA_FETCH_TOKEN`).'
     required: false
@@ -92,21 +87,10 @@ runs:
         lto: fat
         codegen-units: "1"
         opt-level: z
-    - name: Cargo profile
-      id: prof
-      shell: bash
-      env:
-        RC: ${{ inputs.asset-profile == 'full' && steps.rel.outputs.prerelease == 'true' }}
-      run: |
-        if [ "$RC" = true ] && grep -q '^\[profile\.rc\]' Cargo.toml; then
-          echo "name=rc" >> "$GITHUB_OUTPUT"
-        else
-          echo "name=release" >> "$GITHUB_OUTPUT"
-        fi
     - name: Set up Rust (toolchain, sccache)
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:
-        cache-key: release-${{ inputs.target }}${{ steps.prof.outputs.name == 'rc' && '-rc' || '' }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
+        cache-key: release-${{ inputs.target }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
         orca-fetch-token: ${{ inputs.orca-fetch-token }}
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
@@ -136,7 +120,7 @@ runs:
         target: ${{ inputs.target }}
         bins: ${{ steps.bins.outputs.list }}
         version: ${{ steps.rel.outputs.version }}
-        profile: ${{ steps.prof.outputs.name }}
+        profile: release
     - name: Stage assets
       id: stage
       shell: bash
@@ -145,7 +129,7 @@ runs:
         TARGET: ${{ inputs.target }}
         TAG: ${{ steps.rel.outputs.tag }}
         BINS: ${{ steps.bins.outputs.list }}
-        BUILD_PROFILE: ${{ steps.prof.outputs.name }}
+        BUILD_PROFILE: release
       run: |
         set -euo pipefail
         if [ "$PROFILE" = full ]; then outdir=dist-release; else outdir=dist; fi

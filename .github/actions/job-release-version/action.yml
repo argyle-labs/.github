@@ -1,12 +1,12 @@
 name: Release job — version
 description: >
-  The whole `version` job: computes vX.Y.Z-rc.N / vX.Y.Z from the latest tags
+  The whole `version` job: computes the next plain vX.Y.Z from the latest tags
   and picks the per-stage version, tag, title and publish flags. Checks out the
   repo itself (full history, for tags).
 
 inputs:
   stage:
-    description: rc-draft | rc-publish | promote-stable
+    description: draft | publish | promote
     required: true
   bump:
     description: patch | minor | major
@@ -22,16 +22,16 @@ outputs:
     description: Release version, no v prefix.
     value: ${{ steps.pick.outputs.version }}
   tag:
-    description: Release tag ("next" for the rolling draft).
+    description: Release tag.
     value: ${{ steps.pick.outputs.tag }}
   rel-name:
     description: Release title.
     value: ${{ steps.pick.outputs.rel-name }}
   prerelease:
-    description: '"true" for rc-draft / rc-publish.'
+    description: '"true" for draft / publish.'
     value: ${{ steps.pick.outputs.prerelease }}
   draft:
-    description: '"true" for rc-draft (no git tag, not mirrored).'
+    description: '"true" for draft (no git tag, not mirrored).'
     value: ${{ steps.pick.outputs.draft }}
   mirror:
     description: '"true" when the release is mirrored to GitHub.'
@@ -54,23 +54,21 @@ runs:
       shell: bash
       env:
         STAGE: ${{ inputs.stage }}
-        RC_VERSION: ${{ steps.cv.outputs.rc-version }}
-        RC_TAG: ${{ steps.cv.outputs.rc-tag }}
         STABLE_VERSION: ${{ steps.cv.outputs.stable-version }}
         STABLE_TAG: ${{ steps.cv.outputs.stable-tag }}
         REPO: ${{ github.repository }}
       run: |
         set -euo pipefail
         case "$STAGE" in
-          rc-draft)
-            version="$RC_VERSION"; tag="next"
-            name="${REPO##*/} — rolling draft (${RC_VERSION})"
+          draft)
+            version="$STABLE_VERSION"; tag="$STABLE_TAG"
+            name="${REPO##*/} ${STABLE_TAG}"
             prerelease=true; draft=true; mirror=false ;;
-          rc-publish)
-            version="$RC_VERSION"; tag="$RC_TAG"
-            name="${REPO##*/} ${RC_TAG}"
+          publish)
+            version="$STABLE_VERSION"; tag="$STABLE_TAG"
+            name="${REPO##*/} ${STABLE_TAG}"
             prerelease=true; draft=false; mirror=true ;;
-          promote-stable)
+          promote)
             version="$STABLE_VERSION"; tag="$STABLE_TAG"
             name="${REPO##*/} ${STABLE_TAG}"
             prerelease=false; draft=false; mirror=true ;;

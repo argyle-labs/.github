@@ -4,18 +4,17 @@ name: Release
 # The unified release pipeline for orca core AND every plugin. One file, three
 # stages selected by `stage`; Gitea Releases are canonical, GitHub is mirrored.
 #
-#   rc-draft        (auto on push to main; NO tests — the PR already gated them)
-#                   build binaries/assets → publish as a rolling DRAFT on Gitea
-#                   (tag "next", no git tag, not mirrored). A fresh consumable
-#                   candidate always sits ready; nothing is released.
+#   draft    (auto on push to main; NO tests — the PR already gated them)
+#            compute vX.Y.Z → build at that version → publish as a DRAFT
+#            prerelease on Gitea (no git tag, not mirrored).
 #
-#   rc-publish      (operator workflow_dispatch — GATE 1)
-#                   compute vX.Y.Z-rc.N → build at that version → publish RC
-#                   (prerelease) to Gitea → mirror to GitHub.
+#   publish  (operator workflow_dispatch — GATE 1)
+#            compute vX.Y.Z → build at that version → publish as a prerelease
+#            (beta) to Gitea → mirror to GitHub.
 #
-#   promote-stable  (operator workflow_dispatch — GATE 2)
-#                   compute vX.Y.Z → build at that version → publish stable to
-#                   Gitea → mirror to GitHub.
+#   promote  (operator workflow_dispatch — GATE 2)
+#            compute vX.Y.Z → build at that version → publish stable to
+#            Gitea → mirror to GitHub.
 #
 # `asset-profile`: binaries (plugins) | full (orca: + deb/rpm/PKGBUILD/
 # homebrew/plg/checksums/install.sh, and — best-effort — the macOS .pkg on the
@@ -28,7 +27,7 @@ on:
   workflow_call:
     inputs:
       stage:
-        description: rc-draft | rc-publish | promote-stable
+        description: draft | publish | promote
         required: true
         type: string
       asset-profile:
@@ -37,7 +36,7 @@ on:
         type: string
         default: binaries
       bump:
-        description: patch | minor | major (for rc-publish / promote-stable)
+        description: patch | minor | major
         required: false
         type: string
         default: patch
@@ -114,24 +113,21 @@ jobs:
         id: pick
         env:
           STAGE: ${{ inputs.stage }}
-          RC_VERSION: ${{ steps.cv.outputs.rc-version }}
-          RC_TAG: ${{ steps.cv.outputs.rc-tag }}
           STABLE_VERSION: ${{ steps.cv.outputs.stable-version }}
           STABLE_TAG: ${{ steps.cv.outputs.stable-tag }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           case "$STAGE" in
-            rc-draft)
-              # Bake the prospective RC version; publish as a rolling draft.
-              version="$RC_VERSION"; tag="next"
-              name="${REPO##*/} — rolling draft (${RC_VERSION})"
+            draft)
+              version="$STABLE_VERSION"; tag="$STABLE_TAG"
+              name="${REPO##*/} ${STABLE_TAG}"
               prerelease=true; draft=true; mirror=false ;;
-            rc-publish)
-              version="$RC_VERSION"; tag="$RC_TAG"
-              name="${REPO##*/} ${RC_TAG}"
+            publish)
+              version="$STABLE_VERSION"; tag="$STABLE_TAG"
+              name="${REPO##*/} ${STABLE_TAG}"
               prerelease=true; draft=false; mirror=true ;;
-            promote-stable)
+            promote)
               version="$STABLE_VERSION"; tag="$STABLE_TAG"
               name="${REPO##*/} ${STABLE_TAG}"
               prerelease=false; draft=false; mirror=true ;;
@@ -224,19 +220,11 @@ jobs:
           codegen-units: "1"
           opt-level: z
 
-      - name: Release candidate profile
-        id: rcprof
-        if: ${{ steps.sel.outputs.skip != 'true' && inputs.asset-profile == 'full' && needs.version.outputs.prerelease == 'true' }}
-        uses: ./.ci/.github/actions/rust-release-profile
-        with:
-          lto: "off"
-          codegen-units: "16"
-
       - name: Rust setup
         if: steps.sel.outputs.skip != 'true'
         uses: ./.ci/.github/actions/rust-setup
         with:
-          cache-key: release-${{ steps.sel.outputs.target }}${{ (steps.relprof.outputs.key || steps.rcprof.outputs.key) && format('-{0}', steps.relprof.outputs.key || steps.rcprof.outputs.key) || '' }}
+          cache-key: release-${{ steps.sel.outputs.target }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
           orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
           sccache-endpoint: ${{ vars.SCCACHE_ENDPOINT }}
           sccache-region: ${{ vars.SCCACHE_REGION }}
@@ -655,11 +643,11 @@ jobs:
       #    Rationale: build-target writes the computed version into Cargo.toml
       #    ONLY for the build (ephemeral, never committed). Without this step the
       #    tag lands on a commit whose committed version is still the prior
-      #    -rc.N — so git-DEPENDENCY consumers (plugins pinning orca?tag=vX.Y.Z)
+      #    release — so git-DEPENDENCY consumers (plugins pinning orca?tag=vX.Y.Z)
       #    resolve the wrong version even though the published BINARIES are
       #    correct. This makes the invariant universal: every published tag
       #    points at source whose committed workspace version == the tag.
-      #    Skipped for the rolling rc-draft (draft=true, no git tag created).
+      #    Skipped for the draft (draft=true, no git tag created).
       #    NOTE: ORCA_RELEASE_TOKEN must have contents:write on the calling repo.
       - name: Check out repo for version-bump commit
         if: ${{ needs.version.outputs.draft != 'true' }}

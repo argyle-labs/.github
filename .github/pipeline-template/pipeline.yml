@@ -6,8 +6,8 @@
 # the pipeline is defined in exactly one place. Do NOT add logic here — all of
 # it lives in the shared ci.yml / release.yml reusable workflows.
 #
-# Flow: PR → ci (test+build). push→main → rc-draft (rolling draft, no tests).
-#       workflow_dispatch → operator gate (rc-publish, then promote-stable).
+# Flow: PR → ci (test+build). push→main → draft (draft prerelease, no tests).
+#       workflow_dispatch → operator gate (publish, then promote).
 # See [[unified-cicd-pipeline-architecture]].
 # ─────────────────────────────────────────────────────────────────────────────
 name: Pipeline
@@ -22,10 +22,10 @@ on:
       stage:
         description: 'Release gate to run'
         type: choice
-        options: [rc-publish, promote-stable]
-        default: rc-publish
+        options: [publish, promote]
+        default: publish
       bump:
-        description: 'Version bump (rc-publish computes the base stable from this)'
+        description: 'Version bump'
         type: choice
         options: [patch, minor, major]
         default: patch
@@ -37,17 +37,17 @@ jobs:
     uses: argyle-labs/.github/.github/workflows/ci.yml@main
     secrets: inherit
 
-  # Merge to main: build a rolling DRAFT release. No tests (the PR gated them).
-  rc-draft:
+  # Merge to main: build a DRAFT prerelease. No tests (the PR gated them).
+  draft:
     if: ${{ github.event_name == 'push' }}
     uses: argyle-labs/.github/.github/workflows/release.yml@main
     with:
-      stage: rc-draft
+      stage: draft
       asset-profile: binaries        # orca overrides → full
       # mint-runner-label: <label>   # orca only: best-effort macOS .pkg leg
     secrets: inherit
 
-  # Operator gate: publish the RC, then (a later dispatch) promote to stable.
+  # Operator gate: publish the prerelease, then (a later dispatch) promote to stable.
   release:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     uses: argyle-labs/.github/.github/workflows/release.yml@main
