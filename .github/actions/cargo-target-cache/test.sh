@@ -100,9 +100,8 @@ perm=$(stat -c %a "$slot/.src-mtimes" 2>/dev/null || stat -f %Lp "$slot/.src-mti
 is 'the record is group-readable' "$([ $((0$perm & 040)) -ne 0 ] && echo yes || echo no)" yes
 is 'no temp files are left' "$(find "$slot" -name '*.tmp.*' | wc -l | tr -d ' ')" 0
 is 'not a repo is a no-op' "$(bash "$mtimes" restore "$slot" "$work/root" && echo ok)" ok
-chmod 500 "$slot"
-is 'a failure warns and does not fail the step' "$(bash "$mtimes" record "$slot" "$src" 2>/dev/null | grep -c '::warning'; echo "rc=${PIPESTATUS[0]}")" "1
+: > "$work/not-a-dir"
+is 'a failure warns once and does not fail the step' "$(bash "$mtimes" record "$work/not-a-dir" "$src" 2>/dev/null | grep -c '::warning'; echo "rc=${PIPESTATUS[0]}")" "1
 rc=0"
-chmod 700 "$slot"
 
 exit "$fail"
