@@ -30,7 +30,7 @@ ref=$(mktemp)
 trap 'rm -f "$ref"' EXIT
 cut -f2 "$next" | sort -u | while read -r t; do
   stamp "$t" "$ref"
-  awk -F'\t' -v t="$t" '$2 == t { printf "%s\0", $3 }' "$next" \
+  awk -F'\t' -v t="$t" '$2 == t { print $3 }' "$next" | tr '\n' '\0' \
     | (cd "$top" && xargs -0 touch -c -r "$ref")
 done
 mv "$next" "$list"
