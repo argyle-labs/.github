@@ -6,8 +6,7 @@ description: >
   a .sha256, execs it to check the reported version, and uploads
   `build-<target>`. Uses orca's scripts/release-lib.sh. Checks out the repo
   itself. Not best-effort: darwin has no other binary source.
-  Stable tags build with the Cargo.toml release profile; rc tags with its rc
-  profile, or release when the tag's Cargo.toml has no [profile.rc].
+  Builds with the Cargo.toml release profile.
 
 inputs:
   target:
@@ -21,12 +20,8 @@ inputs:
     description: Bin to build and stage.
     required: false
     default: orca
-  disable-lto-for-rc:
-    description: 'Deprecated no-op; rc builds use the Cargo.toml rc profile.'
-    required: false
-    default: "false"
   slot-scope:
-    description: mint-cargo-slot scope, shared by rc and stable builds.
+    description: mint-cargo-slot scope, shared by every release build.
     required: false
     default: orca
   cap-gb:
@@ -51,13 +46,6 @@ runs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
-    - name: Release candidate profile
-      if: ${{ steps.rel.outputs.prerelease == 'true' }}
-      shell: bash
-      run: |
-        if grep -q '^\[profile\.rc\]' Cargo.toml; then
-          echo "RELEASE_PROFILE=rc" >> "$GITHUB_ENV"
-        fi
     - name: Write release version
       shell: bash
       env:
@@ -77,7 +65,7 @@ runs:
         scope: ${{ inputs.slot-scope }}
         target: ${{ inputs.target }}
         bins: ${{ inputs.bin }}
-        profile: ${{ env.RELEASE_PROFILE || 'release' }}
+        profile: release
         cap-gb: ${{ inputs.cap-gb }}
         sccache: "false"
         run: |

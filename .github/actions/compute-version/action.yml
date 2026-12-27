@@ -3,9 +3,8 @@ description: >
   SINGLE source of truth for release version math, self-contained (no repo
   script dependency) so orca AND every plugin share it. Reads the latest git
   plain TAG (never Cargo.toml), applies bump, and derives the next plain
-  version + the previous-tag changelog anchors. Plain tags published as
-  prereleases count, so the next draft always moves past them. The rc
-  outputs serve legacy callers only.
+  version + the previous-tag changelog anchor. Plain tags published as
+  prereleases count, so the next draft always moves past them.
 
 inputs:
   bump:
@@ -19,20 +18,9 @@ outputs:
   stable-tag:
     description: Next plain tag, e.g. v0.1.8.
     value: ${{ steps.compute.outputs.stable-tag }}
-  rc-version:
-    description: Next RC version, e.g. 0.1.8-rc.9 (no v prefix).
-    value: ${{ steps.compute.outputs.rc-version }}
-  rc-tag:
-    description: Next RC tag, e.g. v0.1.8-rc.9.
-    value: ${{ steps.compute.outputs.rc-tag }}
   previous-stable:
     description: Previous stable tag (e.g. v0.1.7), or v0.0.0 on a fresh repo.
     value: ${{ steps.compute.outputs.previous-stable }}
-  previous-rc:
-    description: >
-      Previous-RC tag for the incremental RC changelog range: highest existing
-      vX.Y.Z-rc.* for this base, else the previous stable tag (rc.1 case).
-    value: ${{ steps.compute.outputs.previous-rc }}
 
 runs:
   using: composite
@@ -61,24 +49,11 @@ runs:
         esac
         next_stable="${major}.${minor}.${patch}"
 
-        latest_rc=$(git tag -l "v${next_stable}-rc.*" | semver_max --rc)
-        if [ -z "$latest_rc" ]; then
-          n=1; prev_rc="$latest_stable"
-        else
-          n=${latest_rc##*rc.}; n=$((n+1)); prev_rc="$latest_rc"
-        fi
-        rc_version="${next_stable}-rc.${n}"
-
         {
           echo "stable-version=$next_stable"
           echo "stable-tag=v$next_stable"
-          echo "rc-version=$rc_version"
-          echo "rc-tag=v$rc_version"
           echo "previous-stable=$latest_stable"
-          echo "previous-rc=$prev_rc"
         } >> "$GITHUB_OUTPUT"
 
         echo "→ next stable: v$next_stable"
-        echo "→ next rc:     v$rc_version"
         echo "→ prev stable: $latest_stable"
-        echo "→ prev rc:     $prev_rc"

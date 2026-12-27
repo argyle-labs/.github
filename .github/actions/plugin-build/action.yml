@@ -10,10 +10,10 @@ inputs:
     description: Rust target triple (e.g. x86_64-unknown-linux-gnu).
     required: true
   version:
-    description: Version written into Cargo.toml (e.g. 0.2.0-rc.3).
+    description: Version written into Cargo.toml (e.g. 0.2.0).
     required: true
   tag:
-    description: Tag used in asset filenames (e.g. v0.2.0-rc.3).
+    description: Tag used in asset filenames (e.g. v0.2.0).
     required: true
   bins:
     description: JSON array of bin names. Empty ([]) = derive from cargo metadata.
