@@ -2,7 +2,7 @@ name: Release
 
 # Release for orca subprocess plugins. Artifact = target/<triple>/
 # release/<bin> + .sha256 + .minisig. Reached only via a caller workflow_dispatch
-# (channel=rc, then stable) — that operator trigger is the approval gate;
+# (channel=beta, then stable) — that operator trigger is the approval gate;
 # building happens here, post-approval (plugin-ci.yml is test+lint only).
 #
 # COMPOSABLE TARGETS: one build-<triple> job per requested target, guarded by
@@ -21,7 +21,7 @@ on:
   workflow_call:
     inputs:
       channel:
-        description: "Release channel: rc (prerelease) or stable"
+        description: "Release channel: beta (prerelease) or stable"
         required: true
         type: string
       bump:
@@ -70,7 +70,7 @@ on:
         default: ""
       image_public:
         description: >-
-          Mirror the release tags (version + latest/rc, never tree-*) to
+          Mirror the release tags (version + latest/beta, never tree-*) to
           ghcr.io/<image_name> after promote. Ignored when image_name is empty.
         required: false
         type: boolean
