@@ -15,6 +15,8 @@
 #   only on one side, that side == S
 #                            -> deleted on purpose on the other side; delete it
 #                               here too (lease on S) instead of resurrecting
+#   any branch but main/master (SYNC_BRANCHES) -> not mirrored; feature
+#                               branches and force-pushes never reach GitHub
 #   refs/heads/archive/*     -> never created on the other side
 #   diverged                 -> no push; one open Gitea issue labelled
 #                               sync-conflict per repo, refreshed each run
@@ -193,6 +195,10 @@ sync_pair() {
   local b gt gh s
   while IFS= read -r b; do
     [ -z "$b" ] && continue
+    case " ${SYNC_BRANCHES:-main master} " in
+      *" $b "*) ;;
+      *) act skip-branch "$PAIR $b (only the default branch is mirrored)"; continue ;;
+    esac
     gt=$(git -C "$DIR" rev-parse --verify --quiet "refs/gitea/heads/$b" || true)
     gh=$(git -C "$DIR" rev-parse --verify --quiet "refs/github/heads/$b" || true)
     s=$(git -C "$DIR" rev-parse --verify --quiet "refs/state/$b" || true)
