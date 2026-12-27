@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 channel="${CHANNEL:-}"
+[ "$channel" = rc ] && channel=beta
 if [ -z "$channel" ]; then
-  if [ "$PRERELEASE" = true ]; then channel=rc; else channel=stable; fi
+  if [ "$PRERELEASE" = true ]; then channel=beta; else channel=stable; fi
 fi
 src="${ORCA_SOURCE:-}"
 if [ -z "$src" ]; then

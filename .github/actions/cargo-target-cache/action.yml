@@ -7,7 +7,7 @@ description: >
   slot, unlocked slots are pruned oldest first while the whole root holds more
   than `budget-gb`. Root is `/ci-target-cache` when mounted, else
   `~/Library/Caches/orca-ci` on macOS host runners, else a no-op. Skipped for
-  fork PRs. Run after rust-setup; sccache stays on.
+  fork PRs. Run after rust-setup; keeps its CARGO_INCREMENTAL=0, which sccache requires.
 
 inputs:
   profile:
