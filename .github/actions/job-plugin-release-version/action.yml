@@ -1,12 +1,12 @@
 name: Plugin release job — version
 description: >
   The whole plugin `version` job: computes the next plain vX.Y.Z from the
-  latest tags via compute-version; the rc channel publishes it as a
+  latest tags via compute-version; the beta channel publishes it as a
   prerelease. Checks out the repo itself (full history, for tags).
 
 inputs:
   channel:
-    description: rc | stable
+    description: beta | stable
     required: true
   bump:
     description: patch | minor | major
@@ -20,7 +20,7 @@ outputs:
     description: Release tag.
     value: ${{ steps.pick.outputs.tag }}
   prerelease:
-    description: '"true" for the rc channel.'
+    description: '"true" for the beta channel.'
     value: ${{ steps.pick.outputs.prerelease }}
 
 runs:

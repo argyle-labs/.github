@@ -24,7 +24,7 @@ inputs:
     required: false
     default: ""
   channel:
-    description: rc | stable. Empty = derived from the tag.
+    description: beta | stable. Empty = derived from the tag.
     required: false
     default: ""
   create:

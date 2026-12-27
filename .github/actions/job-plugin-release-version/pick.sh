@@ -2,9 +2,9 @@
 set -euo pipefail
 case "$CHANNEL" in
   stable) prerelease=false ;;
-  rc) prerelease=true ;;
+  beta|rc) prerelease=true ;;
   *)
-    echo "::error::channel must be rc|stable (got '$CHANNEL')"; exit 1 ;;
+    echo "::error::channel must be beta|stable (got '$CHANNEL')"; exit 1 ;;
 esac
 {
   echo "version=$STABLE_VERSION"

@@ -3,7 +3,7 @@ name: CI
 # PR gate for orca-ecosystem Rust repos. Two checks:
 #   ci    → fmt + clippy + cargo test
 #   build → cross-compile the release binaries for every target
-# Main is not re-tested after merge; release.yml builds the rc draft.
+# Main is not re-tested after merge; release.yml builds the beta draft.
 # Toolchain and caching live in the rust-setup composite action.
 #
 # Caller:
