@@ -10,9 +10,9 @@ echo "target dir: $dir"
 echo "dir=$dir" >> "${GITHUB_OUTPUT:-/dev/null}"
 echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
 if [ -n "${CACHE_GID:-}" ] || [ -g "$(dirname "$(dirname "$(dirname "$(dirname "$dir")")")")" ]; then
-  f="$RUNNER_TEMP/cargo-target-cache-umask.sh"
-  chain=""
-  if [ -n "${BASH_ENV:-}" ] && [ "$BASH_ENV" != "$f" ]; then chain=$(printf '. %q' "$BASH_ENV"); fi
-  printf '%s\numask 0002\n' "$chain" > "$f"
-  echo "BASH_ENV=$f" >> "$GITHUB_ENV"
+  if command -v setfacl >/dev/null 2>&1; then
+    setfacl -m g::rwx,d:g::rwx "$dir" 2>/dev/null || echo "::notice title=cargo target cache::could not set a group ACL on $dir"
+  else
+    echo "::notice title=cargo target cache::setfacl not found; slot files keep the job's umask"
+  fi
 fi
