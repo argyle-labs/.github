@@ -76,10 +76,22 @@ inputs:
     description: 'S3 cache secret key (pass `secrets.SCCACHE_S3_SECRET_KEY`).'
     required: false
     default: ""
-  target-cache:
-    description: 'Host-mounted cache root for a persistent clippy target dir (see cargo-target-cache); a no-op when not mounted.'
+  target-cache-profile:
+    description: 'rust-setup `target-cache-profile`: the persistent target dir slot label. Empty uses the job''s own target/.'
     required: false
-    default: /ci-target-cache
+    default: "clippy"
+  target-cache-budget-gb:
+    description: 'rust-setup `target-cache-budget-gb`.'
+    required: false
+    default: ""
+  target-cache-gid:
+    description: 'rust-setup `target-cache-gid`.'
+    required: false
+    default: ""
+  target-cache:
+    description: 'rust-setup `target-cache-root`; empty picks the default root.'
+    required: false
+    default: ""
   leg:
     description: 'Run one half of the job, for a 2-leg `matrix: leg: [clippy, checks]`: `clippy` is everything except `cargo-checks`; `checks` is `cargo-checks` alone. Empty runs both in one job. Each leg records its own pass marker and target-cache dir.'
     required: false
@@ -181,18 +193,16 @@ runs:
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
         sccache-secret-key: ${{ inputs.sccache-secret-key }}
+        target-cache-profile: ${{ inputs.target-cache-profile && format('{0}{1}', inputs.target-cache-profile, inputs.leg && format('-{0}', inputs.leg) || '') || '' }}
+        target-cache-root: ${{ inputs.target-cache }}
+        target-cache-budget-gb: ${{ inputs.target-cache-budget-gb }}
+        target-cache-gid: ${{ inputs.target-cache-gid }}
         # CI-only: link the image's system OpenSSL instead of compiling
         # openssl-src; release builds keep vendoring it.
         env: |
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
-    - name: Persistent target dir
-      if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' }}
-      uses: argyle-labs/.github/.github/actions/cargo-target-cache@main
-      with:
-        root: ${{ inputs.target-cache }}
-        suffix: ${{ inputs.leg && format('-lint-{0}', inputs.leg) || '' }}
     - name: Format (cargo fmt)
       if: ${{ !cancelled() && steps.sel.outputs.selection != '' && steps.setup.outcome == 'success' && inputs.leg != 'checks' }}
       uses: argyle-labs/.github/.github/actions/cargo-fmt@main

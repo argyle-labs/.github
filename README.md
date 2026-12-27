@@ -374,20 +374,20 @@ Add `- name: <Tool>` / `uses: argyle-labs/.github/.github/actions/<tool>@main` t
 
 Composite actions cannot read `secrets`, so credentials come in as inputs set from `secrets.*` by the caller. `rust-setup` runs once per job and owns the job-wide cargo environment: `sccache-endpoint` (`vars.SCCACHE_ENDPOINT`), `sccache-access-key` / `sccache-secret-key` (`secrets.SCCACHE_S3_ACCESS_KEY` / `secrets.SCCACHE_S3_SECRET_KEY`), `wrap-cc: 'true'`, `fast-linker` (default `'false'`; the `job-rust-*` actions pass `'true'` to link Linux gnu targets with the image's mold via `COMPILER_PATH`; release jobs keep the default linker), `build-jobs`, `debuginfo` (default `'0'`), `env` (extra `KEY=VALUE` lines exported for the job; trusted input, it can set any variable, so it must come from the repo's own workflow file and never from event data), `orca-fetch-token`, `working-directory`, and `drop-cargo-config` (default `'true'`: deletes `.cargo/config.toml`, where plugins keep a local-dev path patch; orca passes `'false'` because its committed config carries `LIBSQLITE3_FLAGS`).
 
-### Persistent clippy target dir: `cargo-target-cache`
+### Persistent target dirs: `cargo-target-cache`
 
-sccache cannot cache incremental compiles, so clippy's check build recompiled every workspace crate each run. `job-rust-lint` runs `cargo-target-cache` after `rust-setup`. The action points `CARGO_TARGET_DIR` at `<root>/<owner_repo>/<branch>` and sets `CARGO_INCREMENTAL=1`, so each run re-checks only what changed. Registry deps still go through sccache. A branch's first run seeds its dir by copying the repo's `main` dir (`cp --reflink=auto`). Fork PRs skip the cache. When `root` (`target-cache` input, default `/ci-target-cache`) is not mounted, the action is a no-op and the job uses its own `target/`.
+`rust-setup` takes a persistent `CARGO_TARGET_DIR` slot when `target-cache-profile` is set; `job-rust-build` (`build`), `job-rust-test` (`test`), `job-release-build` (`release`) and `job-rust-lint` (`clippy`, plus `-<leg>`) set it by default, so plugins get it through the same actions. The layout is orca disk guard's `ci-cache` class: `<root>/target/<owner_repo>/<toolchain>-<triple>-<profile>/s<k>`, with an `.orca-quota-ok` marker on each key dir. A background holder keeps `s<k>/.lock` flocked (`flock` on Linux, `lockf` on macOS) until the job's `RUNNER_TEMP` disappears or the container exits, so up to two concurrent jobs per key each get their own slot and the disk guard never prunes one in use; a third uses the job's own `target/`. Before taking a slot, unlocked slots are pruned oldest first while the whole root holds more than `target-cache-budget-gb` (default `CI_TARGET_CACHE_BUDGET_GB`, else 160); orca's hourly `ciCacheAutoPrune` enforces the same budget. With `target-cache-gid` (or a setgid root) slot dirs are setgid and group-writable and later steps run under `umask 0002`, so orca prunes as its own user. The root is `/ci-target-cache` when the runner mounts it, else `~/Library/Caches/orca-ci` on macOS host runners, else the job uses its own `target/`. sccache stays on, so `CARGO_INCREMENTAL` stays 0. Fork PRs skip the cache.
 
-Each runner host needs a cache directory on local disk (not NFS), mounted into job containers. In the act_runner `config.yaml`:
+Each runner host needs a cache directory on local disk (not NFS), setgid and group-owned by orca's group, mounted into job containers. In the act_runner `config.yaml`:
 
 ```yaml
 container:
   valid_volumes:
-    - /srv/ci-target-cache
-  options: -v /srv/ci-target-cache:/ci-target-cache
+    - /srv/ci-cache/cargo
+  options: -v /srv/ci-cache/cargo:/ci-target-cache
 ```
 
-Then restart the runner. Each run prunes the cache before it starts, holding `flock` on `<root>/.lock`. It removes branch dirs whose `.ci-last-used` stamp is older than `max-age-days` (default 7), then deletes least-recently-used dirs while the root holds more than `max-gb` (default 100). Size the host directory for `max-gb` plus one seed copy. Concurrent jobs on the same branch serialize on cargo's own target-dir lock.
+Then restart the runner, and point orca at the host path so its disk guard prunes it: `orca disk guard config upsert --scope member:<id> --ci-cache-root /srv/ci-cache/cargo --ci-cache-budget-gb <budget> --ci-cache-auto-prune true`.
 
 ### Action catalogue
 

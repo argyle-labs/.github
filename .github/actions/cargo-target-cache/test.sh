@@ -2,41 +2,60 @@
 set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/cache.sh"
-root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+work=$(mktemp -d)
+root="$work/root"
+mkdir -p "$root" "$work/bin"
+cat > "$work/bin/rustc" <<'RUSTC'
+#!/bin/sh
+case "$1" in
+  -V) echo "rustc 1.0.0 (abc 2020-01-01)" ;;
+  -vV) echo "host: x86_64-unknown-linux-gnu" ;;
+esac
+RUSTC
+chmod +x "$work/bin/rustc"
+export PATH="$work/bin:$PATH" HOLD_POLL_SECS=1
 fail=0
-run() { ROOT=$root REPO=org/app BRANCH=$1 MAX_KB=${2:-1000000} MAX_AGE_DAYS=7 bash "$script" 2>/dev/null; }
+trap 'rm -rf "$work"' EXIT
+
+job() {
+  local hold="$work/hold.$1"
+  mkdir -p "$hold"
+  ROOT=$root REPO=org/app PROFILE=${2:-dev} HOLD=$hold BUDGET_GB=1 BUDGET_KB=${3:-1000000} bash "$script" 2>/dev/null
+}
 is() {
   if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "FAIL: $1: want '$3', got '$2'" >&2; fail=1; fi
 }
+exists() { [ -e "$1" ] && echo yes || echo no; }
 
-is 'absent root prints nothing' "$(ROOT=$root/none REPO=org/app BRANCH=x MAX_KB=1 MAX_AGE_DAYS=7 bash "$script")" ''
+is 'absent root prints nothing' "$(ROOT=$root/none REPO=org/app PROFILE=dev HOLD=$work BUDGET_GB=1 bash "$script")" ''
 
-main=$(run main)
-is 'main dir' "$main" "$root/org_app/main"
-echo built > "$main/lib.rlib"
+base="$root/target/org_app/1.0.0-x86_64-unknown-linux-gnu-dev"
+a=$(job a)
+is 'first job takes slot 0' "$a" "$base/s0"
+is 'quota marker written' "$(exists "$base/.orca-quota-ok")" yes
 
-feat=$(run feat/x)
-is 'branch dir slug' "$feat" "$root/org_app/feat_x"
-is 'branch seeded from main' "$(cat "$feat/lib.rlib" 2>/dev/null)" built
+b=$(job b)
+is 'concurrent second job takes the second slot' "$b" "$base/s1"
+is 'third concurrent job gets no slot' "$(job c)" ''
+is 'another profile has its own slots' "$(job d release)" "$root/target/org_app/1.0.0-x86_64-unknown-linux-gnu-release/s0"
 
-echo mine > "$feat/lib.rlib"
-run feat/x >/dev/null
-is 'existing branch dir kept' "$(cat "$feat/lib.rlib")" mine
+rm -rf "$work/hold.a"
+sleep 3
+is 'a finished job frees its slot' "$(job e)" "$base/s0"
 
-old=$(run old)
-touch -t 202001010000 "$old/.ci-last-used"
-run main >/dev/null
-is 'stale dir pruned' "$([ -d "$old" ] && echo kept || echo gone)" gone
-
-a=$(run a)
-head -c 300000 /dev/zero > "$a/blob"
-touch -t 203001010000 "$a/.ci-last-used"
-b=$(run b)
-head -c 300000 /dev/zero > "$b/blob"
-touch -t 203001020000 "$b/.ci-last-used"
-run c 500 >/dev/null
-is 'oldest pruned over cap' "$([ -d "$a" ] && echo kept || echo gone)" gone
-is 'newer kept under cap' "$([ -d "$b" ] && echo kept || echo gone)" kept
+echo built > "$b/lib.rlib"
+rm -rf "$work/hold.b" "$work/hold.e" "$work/hold.d"
+sleep 3
+head -c 400000 /dev/zero > "$base/s0/blob"
+touch -t 202001010000 "$base/s0/.last-used"
+head -c 400000 /dev/zero > "$b/blob"
+touch -t 202001020000 "$b/.last-used"
+held=$(job f release)
+head -c 400000 /dev/zero > "$held/blob"
+touch -t 201901010000 "$held/.last-used"
+job g other 1000 >/dev/null
+is 'oldest unlocked slot pruned over budget' "$(exists "$base/s0")" no
+is 'locked slot kept even when oldest' "$(exists "$held/blob")" yes
+is 'newer slot kept once under budget' "$(exists "$b/lib.rlib")" yes
 
 exit "$fail"

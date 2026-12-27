@@ -81,6 +81,26 @@ inputs:
   sccache-secret-key:
     required: false
     default: ""
+  target-cache-profile:
+    description: 'Non-empty takes a persistent CARGO_TARGET_DIR slot keyed by repo, toolchain, triple and this label (see cargo-target-cache).'
+    required: false
+    default: ""
+  target-cache-triple:
+    description: 'cargo-target-cache `triple`.'
+    required: false
+    default: ""
+  target-cache-root:
+    description: 'cargo-target-cache `root`.'
+    required: false
+    default: ""
+  target-cache-budget-gb:
+    description: 'cargo-target-cache `budget-gb`.'
+    required: false
+    default: ""
+  target-cache-gid:
+    description: 'cargo-target-cache `cache-gid`.'
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -327,3 +347,15 @@ runs:
           echo "GIT_CONFIG_VALUE_${n}=https://github.com/argyle-labs/"
           echo "GIT_CONFIG_COUNT=$((n + 1))"
         } >> "$GITHUB_ENV"
+
+    - name: Persistent target dir
+      if: ${{ inputs.target-cache-profile != '' && (github.event.pull_request.head.repo.full_name == '' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      shell: bash
+      env:
+        ROOT: ${{ inputs.target-cache-root }}
+        REPO: ${{ github.repository }}
+        PROFILE: ${{ inputs.target-cache-profile }}
+        TRIPLE: ${{ inputs.target-cache-triple }}
+        BUDGET_GB: ${{ inputs.target-cache-budget-gb || env.CI_TARGET_CACHE_BUDGET_GB || '160' }}
+        CACHE_GID: ${{ inputs.target-cache-gid }}
+      run: /bin/bash "$GITHUB_ACTION_PATH/../cargo-target-cache/run.sh"

@@ -125,10 +125,10 @@ runs:
         set -euo pipefail
         while IFS= read -r bin; do
           [ -z "$bin" ] && continue
-          path="target/${TARGET}/${PROFILE}/${bin}"
+          path="${CARGO_TARGET_DIR:-target}/${TARGET}/${PROFILE}/${bin}"
           if [ ! -f "$path" ]; then
             echo "::error::binary not found at $path"
-            ls -la "target/${TARGET}/${PROFILE}" || echo "  (missing)"
+            ls -la "${CARGO_TARGET_DIR:-target}/${TARGET}/${PROFILE}" || echo "  (missing)"
             exit 1
           fi
           echo "ok: $path"
