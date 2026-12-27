@@ -36,20 +36,30 @@ guard="$(cd "$(dirname "$0")/../sccache-guard" && pwd)/guard.sh"
 base="$root/$SLOT_SCOPE/$SLOT_TARGET"
 
 # Reclaims idle Rust target dirs anywhere under ~/code (org/repo/target and
-# .worktrees/*/target sit 3-5 levels down). orca's disk.cleanup does it with
-# lock, process and dirty-checkout guards; the find fallback runs without orca.
-# lsof only sees this user's own open files, fine for a single-user dev host.
+# .worktrees/*/target sit 3-5 levels down). With orca installed, orca's
+# disk.cleanup decides; if it fails nothing is deleted. The find fallback runs
+# only without orca, and skips VM dirs, open files and dirty checkouts.
 self_heal_stale_dev_targets() {
-  if command -v orca >/dev/null 2>&1 && orca disk cleanup --class rust-targets >/dev/null 2>&1; then
-    echo "self-heal: orca disk cleanup reclaimed idle Rust target dirs"
+  if command -v orca >/dev/null 2>&1; then
+    if ! orca disk cleanup --class rust-targets --dry-run >/dev/null 2>&1; then
+      echo "::warning title=self-heal skipped::orca disk cleanup could not plan; nothing was deleted. Run \`orca disk cleanup --dry-run\` and apply its plan."
+      return 0
+    fi
+    echo "::warning title=Low disk on build host::run \`orca disk cleanup --dry-run\` and apply its plan with \`orca plan apply --plan-id <id>\`"
     return 0
   fi
   devroot="$HOME/code"
   [ -d "$devroot" ] || return 0
-  find "$devroot" -maxdepth 6 \( -name node_modules -o -name .git -o -name .lima \) -prune -o \
+  find "$devroot" -maxdepth 6 \( -name node_modules -o -name .git -o -name .lima \
+    -o -name .colima -o -name .docker -o -name .orbstack -o -name .vagrant.d \) -prune -o \
     -type d -name target -print -prune 2>/dev/null | while IFS= read -r t; do
     [ -f "$t/CACHEDIR.TAG" ] || [ -f "$t/.rustc_info.json" ] || continue
     if find "$t" -type f -mtime -"$SLOT_JANITOR_DAYS" -print -quit 2>/dev/null | grep -q .; then
+      continue
+    fi
+    if top="$(git -C "$(dirname "$t")" rev-parse --show-toplevel 2>/dev/null)" \
+      && [ -n "$(git -C "$top" status --porcelain 2>/dev/null)" ]; then
+      echo "self-heal: skipping $t — its checkout has uncommitted changes"
       continue
     fi
     open_files="$(lsof +D "$t" 2>/dev/null || true)"
