@@ -1,11 +1,11 @@
 name: cargo target cache
 description: >
-  Persistent incremental CARGO_TARGET_DIR for check-mode builds (clippy), whose
-  workspace crates sccache cannot cache. Uses a per repo+branch dir under
+  Persistent CARGO_TARGET_DIR for check-mode builds (clippy), so unchanged
+  crates stay fresh between runs. Uses a per repo+branch dir under
   `root`, a host directory the runner mounts into job containers, seeded from
   the repo's `main` dir; a no-op when `root` is not mounted. Skipped for fork
-  PRs, which must not write a cache same-repo branches seed from. Run after
-  rust-setup, whose CARGO_INCREMENTAL=0 this overrides.
+  PRs, which must not write a cache same-repo branches seed from. Keeps
+  rust-setup's CARGO_INCREMENTAL=0, which sccache requires.
 
 inputs:
   root:
@@ -46,7 +46,4 @@ runs:
           exit 0
         fi
         echo "target dir: $dir"
-        {
-          echo "CARGO_TARGET_DIR=$dir"
-          echo "CARGO_INCREMENTAL=1"
-        } >> "$GITHUB_ENV"
+        echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"

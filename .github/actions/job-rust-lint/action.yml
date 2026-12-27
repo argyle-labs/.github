@@ -77,7 +77,7 @@ inputs:
     required: false
     default: ""
   target-cache:
-    description: 'Host-mounted cache root for a persistent incremental clippy target dir (see cargo-target-cache); a no-op when not mounted.'
+    description: 'Host-mounted cache root for a persistent clippy target dir (see cargo-target-cache); a no-op when not mounted.'
     required: false
     default: /ci-target-cache
   leg:
