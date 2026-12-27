@@ -2,9 +2,10 @@ name: Compute release version (shared)
 description: >
   SINGLE source of truth for release version math, self-contained (no repo
   script dependency) so orca AND every plugin share it. Reads the latest git
-  TAG (never Cargo.toml), applies bump, and derives the next RC / stable
-  version + the previous-tag changelog anchors. Ports orca's
-  release-lib.sh:compute_rc_version — the two prior copies are retired.
+  plain TAG (never Cargo.toml), applies bump, and derives the next plain
+  version + the previous-tag changelog anchors. Plain tags published as
+  prereleases count, so the next draft always moves past them. The rc
+  outputs serve legacy callers only.
 
 inputs:
   bump:
@@ -13,10 +14,10 @@ inputs:
 
 outputs:
   stable-version:
-    description: Next stable version, e.g. 0.1.8 (no v prefix).
+    description: Next plain version, e.g. 0.1.8 (no v prefix).
     value: ${{ steps.compute.outputs.stable-version }}
   stable-tag:
-    description: Next stable tag, e.g. v0.1.8.
+    description: Next plain tag, e.g. v0.1.8.
     value: ${{ steps.compute.outputs.stable-tag }}
   rc-version:
     description: Next RC version, e.g. 0.1.8-rc.9 (no v prefix).

@@ -1,8 +1,9 @@
 name: Release tag
 description: >
-  Validates a release tag (vX.Y.Z-rc.N prerelease or vX.Y.Z stable, matching
-  the published release's prerelease flag when there is one) and derives the
-  version, rel-name and prerelease flag from it.
+  Validates a release tag (vX.Y.Z, or a legacy vX.Y.Z-rc.N that must be a
+  prerelease) and derives the version, rel-name and prerelease flag. The
+  channel comes from the release's prerelease flag: the event's, else the
+  release looked up by tag, else stable.
 
 inputs:
   tag:
@@ -20,7 +21,7 @@ outputs:
     description: Release title.
     value: ${{ steps.pick.outputs.rel-name }}
   prerelease:
-    description: '"true" for vX.Y.Z-rc.N.'
+    description: '"true" when the release is flagged prerelease (beta).'
     value: ${{ steps.pick.outputs.prerelease }}
 
 runs:
@@ -33,4 +34,6 @@ runs:
         TAG: ${{ inputs.tag }}
         EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
         REPO: ${{ github.repository }}
+        API_URL: ${{ github.api_url }}
+        RELEASE_TOKEN: ${{ github.token }}
       run: "$GITHUB_ACTION_PATH/tag.sh"

@@ -1,8 +1,9 @@
-name: Release job — draft RC
+name: Release job — draft
 description: >
-  The on-merge job: computes the next vX.Y.Z-rc.N from the tags and replaces
-  any unpublished draft RC with a draft prerelease `<repo> v<version>` at the
-  merged commit. Publishing that draft is the operator's approval. No build.
+  The on-merge job: computes the next plain vX.Y.Z from the tags and replaces
+  every unpublished draft with a draft prerelease `<repo> v<version>` at the
+  merged commit. Publishing it builds once and ships to beta; promoting it
+  (clearing the prerelease flag) ships the same assets to stable. No build.
 
 inputs:
   release-token:
@@ -15,11 +16,11 @@ inputs:
 
 outputs:
   version:
-    description: Draft RC version, no v prefix.
-    value: ${{ steps.cv.outputs.rc-version }}
+    description: Draft version, no v prefix.
+    value: ${{ steps.cv.outputs.stable-version }}
   tag:
-    description: Draft RC tag.
-    value: ${{ steps.cv.outputs.rc-tag }}
+    description: Draft tag.
+    value: ${{ steps.cv.outputs.stable-tag }}
 
 runs:
   using: composite
@@ -33,10 +34,10 @@ runs:
       uses: argyle-labs/.github/.github/actions/compute-version@main
       with:
         bump: ${{ inputs.bump }}
-    - name: Replace draft RC
+    - name: Replace draft
       uses: argyle-labs/.github/.github/actions/release-draft@main
       with:
         release-token: ${{ inputs.release-token }}
-        tag: ${{ steps.cv.outputs.rc-tag }}
+        tag: ${{ steps.cv.outputs.stable-tag }}
         target-commitish: ${{ github.sha }}
         prerelease: "true"

@@ -1,8 +1,9 @@
-# Example: on-merge release promotion from job-release-* actions (orca's shape),
-# paired with release-draft.yml. Publishing the draft RC runs this workflow:
-# one build job per target → package → publish → stable-draft →
-# crates. Publishing the draft stable runs it again for vX.Y.Z. Plugins drop
-# the package/crates jobs and use `asset-profile: binaries`.
+# Example: release build from job-release-* actions (orca's shape), paired with
+# release-draft.yml. Publishing the draft prerelease runs this workflow once:
+# one build job per target → package → publish → crates, shipping to beta.
+# Promoting (clearing the prerelease flag) is a release edit, not a publish,
+# so it never rebuilds. Plugins drop the package/crates jobs and use
+# `asset-profile: binaries`.
 name: Release
 run-name: Release ${{ github.event.release.tag_name || inputs.version }}
 
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Already-published tag to rebuild: vX.Y.Z-rc.N or vX.Y.Z'
+        description: 'Already-published tag to rebuild: vX.Y.Z'
         type: string
         required: true
 
@@ -97,18 +98,6 @@ jobs:
           release-token: ${{ secrets.ORCA_RELEASE_TOKEN }}
           github-token: ${{ secrets.GH_RELEASE_TOKEN }}
 
-  stable-draft:
-    needs: publish
-    runs-on: ubuntu-latest
-    concurrency:
-      group: ${{ github.repository }}-stable
-      cancel-in-progress: true
-    steps:
-      - name: Draft stable
-        uses: argyle-labs/.github/.github/actions/job-release-stable-draft@main
-        with:
-          tag: ${{ env.TAG }}
-          release-token: ${{ secrets.ORCA_RELEASE_TOKEN }}
 
   crates:
     needs: publish

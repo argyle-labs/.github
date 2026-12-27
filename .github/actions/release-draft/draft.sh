@@ -4,7 +4,7 @@ rel_api="${API_URL:-https://gitea.scottkey.me/api/v1}/repos/${REPO}/releases"
 rel_name="${REPO##*/} $TAG"
 auth=(-H "Authorization: token ${GITEA_TOKEN}")
 list=$(curl -fsS ${auth[@]+"${auth[@]}"} "${rel_api}?draft=true&limit=50")
-ids=$(jq -r --argjson pre "$PRERELEASE" '.[] | select(.draft and .prerelease == $pre) | .id' <<< "$list")
+ids=$(jq -r '.[] | select(.draft) | .id' <<< "$list")
 for id in $ids; do
   curl -fsS ${auth[@]+"${auth[@]}"} -X DELETE "${rel_api}/${id}" >/dev/null
   echo "→ deleted older draft id=$id"
