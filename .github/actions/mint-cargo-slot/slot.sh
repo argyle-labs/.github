@@ -35,27 +35,33 @@ root="$HOME/Library/Caches/orca-ci/target"
 guard="$(cd "$(dirname "$0")/../sccache-guard" && pwd)/guard.sh"
 base="$root/$SLOT_SCOPE/$SLOT_TARGET"
 
-# Reclaims ~/code/*/target dirs this script otherwise knows nothing about —
-# the 2026-10-29 incident had slot caches fine but those grown to hundreds of GB.
+# Reclaims idle Rust target dirs anywhere under ~/code (org/repo/target and
+# .worktrees/*/target sit 3-5 levels down). orca's disk.cleanup does it with
+# lock, process and dirty-checkout guards; the find fallback runs without orca.
 # lsof only sees this user's own open files, fine for a single-user dev host.
 self_heal_stale_dev_targets() {
+  if command -v orca >/dev/null 2>&1 && orca disk cleanup --class rust-targets >/dev/null 2>&1; then
+    echo "self-heal: orca disk cleanup reclaimed idle Rust target dirs"
+    return 0
+  fi
   devroot="$HOME/code"
   [ -d "$devroot" ] || return 0
-  find "$devroot" -mindepth 2 -maxdepth 2 -type d -name target 2>/dev/null | while IFS= read -r t; do
-    if find "$t" -maxdepth 3 -type f -mtime -"$SLOT_JANITOR_DAYS" -print -quit 2>/dev/null | grep -q .; then
+  find "$devroot" -maxdepth 6 \( -name node_modules -o -name .git -o -name .lima \) -prune -o \
+    -type d -name target -print -prune 2>/dev/null | while IFS= read -r t; do
+    [ -f "$t/CACHEDIR.TAG" ] || [ -f "$t/.rustc_info.json" ] || continue
+    if find "$t" -type f -mtime -"$SLOT_JANITOR_DAYS" -print -quit 2>/dev/null | grep -q .; then
       continue
     fi
-    repo="$(basename "$(dirname "$t")")"
     open_files="$(lsof +D "$t" 2>/dev/null || true)"
     if [ -n "$open_files" ]; then
-      echo "self-heal: skipping $repo/target — files open under it"
+      echo "self-heal: skipping $t — files open under it"
       continue
     fi
     if ! rm -rf "$t" 2>/dev/null; then
-      echo "::warning::self-heal: failed to remove $repo/target"
+      echo "::warning::self-heal: failed to remove $t"
       continue
     fi
-    echo "self-heal: cleared stale $repo/target (untouched ${SLOT_JANITOR_DAYS}+d)"
+    echo "self-heal: cleared stale $t (untouched ${SLOT_JANITOR_DAYS}+d)"
   done
 }
 
@@ -203,6 +209,8 @@ if [ "${1:-}" = __inner ]; then
 fi
 
 mkdir -p "$base"
+# Opts the slot cache in to orca's storage.quota / disk.cleanup ci-cache class.
+: > "$base/.orca-quota-ok"
 SLOT_WORK=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/mint-cargo-slot.XXXXXX")
 export SLOT_WORK
 trap 'rm -rf "$SLOT_WORK"' EXIT
