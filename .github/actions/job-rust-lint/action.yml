@@ -197,7 +197,6 @@ runs:
         target-cache-root: ${{ inputs.target-cache }}
         target-cache-budget-gb: ${{ inputs.target-cache-budget-gb }}
         target-cache-gid: ${{ inputs.target-cache-gid }}
-        target-cache-incremental: 'true'
         # CI-only: link the image's system OpenSSL instead of compiling
         # openssl-src; release builds keep vendoring it.
         env: |

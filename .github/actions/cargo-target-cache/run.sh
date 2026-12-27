@@ -8,10 +8,7 @@ if [ -z "$dir" ]; then
 fi
 echo "target dir: $dir"
 echo "dir=$dir" >> "${GITHUB_OUTPUT:-/dev/null}"
-{
-  echo "CARGO_TARGET_DIR=$dir"
-  if [ "${INCREMENTAL:-false}" = true ]; then echo "CARGO_INCREMENTAL=1"; fi
-} >> "$GITHUB_ENV"
+echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
 if [ -n "${CACHE_GID:-}" ] || [ -g "$(dirname "$(dirname "$(dirname "$(dirname "$dir")")")")" ]; then
   f="$RUNNER_TEMP/cargo-target-cache-umask.sh"
   chain=""

@@ -33,10 +33,6 @@ inputs:
     description: "Group (numeric gid) given each slot dir, setgid and group-writable, so orca prunes as its own user. Empty skips chgrp."
     required: false
     default: ""
-  incremental:
-    description: "'true' sets CARGO_INCREMENTAL=1 (check-mode builds sccache cannot cache)."
-    required: false
-    default: "false"
 
 outputs:
   dir:
@@ -58,5 +54,4 @@ runs:
         SLOTS: ${{ inputs.slots }}
         BUDGET_GB: ${{ inputs.budget-gb || env.CI_TARGET_CACHE_BUDGET_GB || '160' }}
         CACHE_GID: ${{ inputs.cache-gid }}
-        INCREMENTAL: ${{ inputs.incremental }}
       run: /bin/bash "$GITHUB_ACTION_PATH/run.sh"
