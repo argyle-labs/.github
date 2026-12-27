@@ -1,0 +1,21 @@
+name: cargo target cache record
+description: >
+  At the end of the job, record each tracked path's content sha and mtime in
+  the slot's `.src-mtimes`, so the next job in the slot restores exactly the
+  mtimes cargo last compiled against. A job that ends before this runs leaves no
+  record, and the next job stamps every path now.
+
+inputs:
+  slot:
+    description: 'The slot dir cargo-target-cache took. Empty does nothing.'
+    required: false
+    default: ""
+  repo:
+    description: 'Repository checkout to record.'
+    required: false
+    default: "."
+
+runs:
+  using: node20
+  main: main.js
+  post: post.js

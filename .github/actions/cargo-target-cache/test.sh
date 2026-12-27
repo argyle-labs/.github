@@ -60,33 +60,49 @@ is 'newer slot kept once under budget' "$(exists "$b/lib.rlib")" yes
 
 mtimes="$(dirname "$script")/mtimes.sh"
 mt() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+old=202001010000
 src="$work/src" slot="$work/slot"
-mkdir -p "$src" "$slot"
+mkdir -p "$src/d" "$slot"
 git -C "$src" init -q
-printf a > "$src/same"; printf b > "$src/edit"
-git -C "$src" add . && git -C "$src" -c user.name=t -c user.email=t commit -qm one
-bash "$mtimes" "$slot" "$src" >/dev/null
-touch -t 202001010000 "$src/same" "$src/edit"
-first=$(mt "$src/same")
-awk -F'\t' -v t="$first" 'BEGIN { OFS = "\t" } { $2 = t; print }' "$slot/.src-mtimes" > "$slot/x" && mv "$slot/x" "$slot/.src-mtimes"
-printf c > "$src/edit"; printf d > "$src/new"
-git -C "$src" add . && git -C "$src" -c user.name=t -c user.email=t commit -qm two
-touch "$src/same"
-bash "$mtimes" "$slot" "$src" >/dev/null
-is 'unchanged file gets the last checkout mtime back' "$(mt "$src/same")" "$first"
-is 'changed file keeps a fresh mtime' "$([ "$(mt "$src/edit")" -gt "$first" ] && echo yes || echo no)" yes
-is 'new file is recorded' "$(grep -c "	new$" "$slot/.src-mtimes")" 1
-mkdir -p "$src/d"; printf e > "$src/d/f"
-git -C "$src" add . && git -C "$src" -c user.name=t -c user.email=t commit -qm three
-bash "$mtimes" "$slot" "$src" >/dev/null
-touch -t 202001010000 "$src/d"
-awk -F'\t' -v t="$first" 'BEGIN { OFS = "\t" } { $2 = t; print }' "$slot/.src-mtimes" > "$slot/x" && mv "$slot/x" "$slot/.src-mtimes"
-touch "$src/d"
-bash "$mtimes" "$slot" "$src" >/dev/null
-is 'unchanged directory gets the last checkout mtime back' "$(mt "$src/d")" "$first"
+commit() { git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t commit -qm "$1"; }
+printf a > "$src/same"; printf b > "$src/edit"; printf e > "$src/d/f"; ln -s same "$src/link"
+commit one
+job() {
+  bash "$mtimes" restore "$slot" "$src" >/dev/null
+  touch -h -t "$old" "$src/same" "$src/edit" "$src/d/f" "$src/d" "$src/link"
+  if [ "${1:-}" = rewrite ]; then printf q > "$src/same"; fi
+  bash "$mtimes" record "$slot" "$src" >/dev/null
+  git -C "$src" checkout -q -- .
+  touch "$src/same" "$src/edit" "$src/d/f" "$src/d"
+}
+first=$(touch -t "$old" "$work/ref" && mt "$work/ref")
+is 'no record stamps everything now' "$(bash "$mtimes" restore "$slot" "$src")" 'source mtimes: 4 of 4 tracked paths stamped now (no recorded checkout)'
+job
+printf c > "$src/edit"; commit two
+bash "$mtimes" restore "$slot" "$src" >/dev/null
+is 'unchanged file gets its recorded mtime back' "$(mt "$src/same")" "$first"
+is 'unchanged directory gets its recorded mtime back' "$(mt "$src/d")" "$first"
+is 'changed file is stamped now' "$([ "$(mt "$src/edit")" -gt "$first" ] && echo yes || echo no)" yes
+is 'restore consumes the record until the job records again' "$(exists "$slot/.src-mtimes")" no
+job rewrite
+bash "$mtimes" restore "$slot" "$src" >/dev/null
+is 'a file rewritten after setup is not fresh in the next job' "$([ "$(mt "$src/same")" -gt "$first" ] && echo yes || echo no)" yes
+job
 printf z > "$src/same"
-bash "$mtimes" "$slot" "$src" >/dev/null
-is 'an uncommitted edit counts as changed' "$([ "$(mt "$src/same")" -gt "$first" ] && echo yes || echo no)" yes
-is 'not a repo is a no-op' "$(bash "$mtimes" "$slot" "$work/root" && echo ok)" ok
+bash "$mtimes" restore "$slot" "$src" >/dev/null
+is 'an uncommitted edit is stamped now' "$([ "$(mt "$src/same")" -gt "$first" ] && echo yes || echo no)" yes
+git -C "$src" checkout -q -- .
+job
+rm "$src/link"; ln -s edit "$src/link"; commit three
+is 'a changed tracked symlink stamps everything now' "$(bash "$mtimes" restore "$slot" "$src")" 'source mtimes: 4 of 4 tracked paths stamped now (a tracked symlink changed)'
+job
+perm=$(stat -c %a "$slot/.src-mtimes" 2>/dev/null || stat -f %Lp "$slot/.src-mtimes")
+is 'the record is group-readable' "$([ $((0$perm & 040)) -ne 0 ] && echo yes || echo no)" yes
+is 'no temp files are left' "$(find "$slot" -name '*.tmp.*' | wc -l | tr -d ' ')" 0
+is 'not a repo is a no-op' "$(bash "$mtimes" restore "$slot" "$work/root" && echo ok)" ok
+chmod 500 "$slot"
+is 'a failure warns and does not fail the step' "$(bash "$mtimes" record "$slot" "$src" 2>/dev/null | grep -c '::warning'; echo "rc=${PIPESTATUS[0]}")" "1
+rc=0"
+chmod 700 "$slot"
 
 exit "$fail"

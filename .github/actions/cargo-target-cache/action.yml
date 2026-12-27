@@ -55,3 +55,8 @@ runs:
         BUDGET_GB: ${{ inputs.budget-gb || env.CI_TARGET_CACHE_BUDGET_GB || '160' }}
         CACHE_GID: ${{ inputs.cache-gid }}
       run: /bin/bash "$GITHUB_ACTION_PATH/run.sh"
+    - name: Record source mtimes at job end
+      if: ${{ steps.slot.outputs.dir != '' }}
+      uses: argyle-labs/.github/.github/actions/cargo-target-cache-record@main
+      with:
+        slot: ${{ steps.slot.outputs.dir }}
