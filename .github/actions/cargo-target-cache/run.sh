@@ -9,6 +9,7 @@ fi
 echo "target dir: $dir"
 echo "dir=$dir" >> "${GITHUB_OUTPUT:-/dev/null}"
 echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
+/bin/bash "$here/mtimes.sh" "$dir"
 if [ -n "${CACHE_GID:-}" ] || [ -g "$(dirname "$(dirname "$(dirname "$(dirname "$dir")")")")" ]; then
   f="$RUNNER_TEMP/cargo-target-cache-umask.sh"
   chain=""

@@ -1,7 +1,7 @@
 name: Plugin build (single target)
 description: >-
   Build one target triple's release binaries for an orca subprocess plugin:
-  write the release version into Cargo.toml, compile (native cargo build when the
+  export the release version as ORCA_RELEASE_VERSION, compile (native cargo build when the
   runner matches the target, else cargo zigbuild), then stage each binary +
   sha256 into dist/ and upload it as an artifact. The caller owns checkout.
 
@@ -10,7 +10,7 @@ inputs:
     description: Rust target triple (e.g. x86_64-unknown-linux-gnu).
     required: true
   version:
-    description: Version written into Cargo.toml (e.g. 0.2.0).
+    description: Release version (e.g. 0.2.0), exported as ORCA_RELEASE_VERSION; Cargo.toml is never edited.
     required: true
   tag:
     description: Tag used in asset filenames (e.g. v0.2.0).
@@ -85,17 +85,14 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Write computed version into Cargo.toml
+    - name: Export release version
       shell: bash
       env:
         REL_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
         [ -n "$REL_VERSION" ] || { echo "::error::version input is empty"; exit 1; }
-        # perl -i is portable across GNU (ubuntu) and BSD (macOS) runners.
-        # Only the first match: that is the workspace/package version.
-        perl -i -pe '$done ||= s/^version = ".*"/version = "$ENV{REL_VERSION}"/' Cargo.toml
-        grep -m1 '^version = ' Cargo.toml
+        echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
 
     - name: Detect native vs cross
       id: host
@@ -408,22 +405,6 @@ runs:
             echo "CXX=$GITHUB_ACTION_PATH/../sccache-guard/cxx-wrapper.sh"
           fi
         } >> "$GITHUB_ENV"
-
-    - name: Check lockfile
-      shell: bash
-      env:
-        CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-      run: |
-        export t0=$SECONDS; trap 'echo "lockcheck|$((SECONDS - t0))|$?" >> "${RUNNER_TEMP:-/tmp}/plugin-build-phases"' EXIT
-        # The version write changed the member versions. Snapshot every sourced
-        # (non-member) lock entry, refresh only the member versions, and fail if
-        # any sourced entry moved: `cargo update --workspace` silently re-resolves
-        # a drifted lock, which would make `--locked` prove nothing.
-        snap() { awk '/^\[/{if(s)print n,v,s;n=v=s=""} /^name = /{n=$3} /^version = /{v=$3} /^source = /{s=$3} END{if(s)print n,v,s}' Cargo.lock; }
-        before=$(snap)
-        cargo update --workspace
-        after=$(snap)
-        [ "$before" = "$after" ] || { echo "::error::cargo update --workspace changed non-member lock entries (stale/drifted Cargo.lock) — regenerate with cargo update --workspace with no .cargo/config.toml present (gitea registry defined in ~/.cargo/config.toml), then commit Cargo.lock"; diff <(echo "$before") <(echo "$after"); exit 1; }
 
     - name: Use latest released orca-plugin-toolkit
       uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main

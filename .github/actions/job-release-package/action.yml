@@ -40,11 +40,11 @@ runs:
         # Artifact round-trips drop +x; build_os_packages requires it.
         find dist-release -type f -name 'orca-*' ! -name '*.sha256' -exec chmod +x {} +
         echo "── dist-release ──"; ls -la dist-release
-    - name: Set package version
+    - name: Export release version
       shell: bash
       env:
         REL_VERSION: ${{ steps.rel.outputs.version }}
-      run: sed -i '0,/^version = ".*"/s//version = "'"$REL_VERSION"'"/' Cargo.toml
+      run: echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
     - name: Build OS packages (package-native)
       uses: argyle-labs/.github/.github/actions/package-native@main
     - name: Assemble checksums + install.sh

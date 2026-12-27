@@ -430,15 +430,11 @@ jobs:
           path: .ci
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
 
-      - name: Write release version
+      - name: Export release version
         env:
           REL_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          source scripts/release-lib.sh
-          write_cargo_version "$REL_VERSION"
-          # write_cargo_version exports this only to its own shell; the build
-          # step's build.rs needs it to bake the exact release version.
           echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
           rustup target add aarch64-apple-darwin || true
 
@@ -519,8 +515,8 @@ jobs:
           REL_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
+          export ORCA_RELEASE_VERSION="$REL_VERSION"
           source scripts/release-lib.sh
-          write_cargo_version "$REL_VERSION"
           # build_os_packages consumes the staged binary at
           # dist-release/orca-<triple>; the artifact round-trip drops the +x bit
           # and it requires the host binary EXECUTABLE (host_target =
@@ -639,79 +635,12 @@ jobs:
           find release-assets -type f -name 'orca-*' ! -name '*.sha256' -exec chmod +x {} +
           echo "── release-assets ──"; ls -la release-assets
 
-      # ── Commit the release version into the source, THEN tag that commit.
-      #    Rationale: build-target writes the computed version into Cargo.toml
-      #    ONLY for the build (ephemeral, never committed). Without this step the
-      #    tag lands on a commit whose committed version is still the prior
-      #    release — so git-DEPENDENCY consumers (plugins pinning orca?tag=vX.Y.Z)
-      #    resolve the wrong version even though the published BINARIES are
-      #    correct. This makes the invariant universal: every published tag
-      #    points at source whose committed workspace version == the tag.
-      #    Skipped for the draft (draft=true, no git tag created).
-      #    NOTE: ORCA_RELEASE_TOKEN must have contents:write on the calling repo.
-      - name: Check out repo for version-bump commit
-        if: ${{ needs.version.outputs.draft != 'true' }}
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 1
-          token: ${{ secrets.ORCA_RELEASE_TOKEN }}
-          path: repo
-
-      - uses: dtolnay/rust-toolchain@stable
-        if: ${{ needs.version.outputs.draft != 'true' }}
-
-      - name: Write release version
-        if: ${{ needs.version.outputs.draft != 'true' }}
-        uses: ./.ci/.github/actions/write-release-version
-        with:
-          version: ${{ needs.version.outputs.version }}
-          working-directory: repo
-
-      - name: Commit release version
-        id: bump
-        if: ${{ needs.version.outputs.draft != 'true' }}
-        working-directory: repo
-        env:
-          REL_VERSION: ${{ needs.version.outputs.version }}
-          TAG: ${{ needs.version.outputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
-          BUILT_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          case "$GITHUB_REF" in
-            refs/heads/*) ;;
-            *) echo "::error::release must run from a branch, got ${GITHUB_REF}"; exit 1 ;;
-          esac
-          git config user.name  "orca-release-bot"
-          git config user.email "release-bot@argyle-labs.local"
-          git fetch --depth=2 origin "refs/heads/${REF_NAME}"
-          tip="$(git rev-parse FETCH_HEAD)"
-          tip_version="$(git show FETCH_HEAD:Cargo.toml | grep -m1 '^version = ' | sed 's/version = "\(.*\)"/\1/' || true)"
-          if [ "$(git rev-parse FETCH_HEAD^ 2>/dev/null || true)" = "$BUILT_SHA" ] && [ "$tip_version" = "$REL_VERSION" ]; then
-            echo "bump to ${REL_VERSION} already on ${REF_NAME} at ${tip}"
-            sha="$tip"
-          else
-            git add Cargo.toml Cargo.lock
-            if git diff --cached --quiet; then
-              echo "committed version already ${REL_VERSION} — nothing to commit"
-            else
-              git commit -m "chore: release ${TAG}"
-              git push origin "HEAD:refs/heads/${REF_NAME}" ||
-                { echo "::error::${REF_NAME} moved since this run started (built ${BUILT_SHA}, branch is now ${tip}). Start a new release run from the current ${REF_NAME}; re-running this run cannot succeed."; exit 1; }
-            fi
-            sha="$(git rev-parse HEAD)"
-          fi
-          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
-          echo "→ tag ${TAG} will point at ${sha}"
-
       - name: Publish to Gitea (canonical)
         uses: ./.ci/.github/actions/publish-gitea
         with:
           gitea-token: ${{ secrets.ORCA_RELEASE_TOKEN }}
           tag: ${{ needs.version.outputs.tag }}
-          # Drafts skip the bump, so they pin the built commit instead.
-          target-commitish: ${{ steps.bump.outputs.sha || github.sha }}
+          target-commitish: ${{ github.sha }}
           name: ${{ needs.version.outputs.rel-name }}
           body: ${{ inputs.notes }}
           prerelease: ${{ needs.version.outputs.prerelease }}

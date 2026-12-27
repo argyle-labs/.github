@@ -58,4 +58,24 @@ is 'oldest unlocked slot pruned over budget' "$(exists "$base/s0")" no
 is 'locked slot kept even when oldest' "$(exists "$held/blob")" yes
 is 'newer slot kept once under budget' "$(exists "$b/lib.rlib")" yes
 
+mtimes="$(dirname "$script")/mtimes.sh"
+mt() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+src="$work/src" slot="$work/slot"
+mkdir -p "$src" "$slot"
+git -C "$src" init -q
+printf a > "$src/same"; printf b > "$src/edit"
+git -C "$src" add . && git -C "$src" -c user.name=t -c user.email=t commit -qm one
+bash "$mtimes" "$slot" "$src" >/dev/null
+touch -t 202001010000 "$src/same" "$src/edit"
+first=$(mt "$src/same")
+awk -F'\t' -v t="$first" 'BEGIN { OFS = "\t" } { $2 = t; print }' "$slot/.src-mtimes" > "$slot/x" && mv "$slot/x" "$slot/.src-mtimes"
+printf c > "$src/edit"; printf d > "$src/new"
+git -C "$src" add . && git -C "$src" -c user.name=t -c user.email=t commit -qm two
+touch "$src/same"
+bash "$mtimes" "$slot" "$src" >/dev/null
+is 'unchanged file gets the last checkout mtime back' "$(mt "$src/same")" "$first"
+is 'changed file keeps a fresh mtime' "$([ "$(mt "$src/edit")" -gt "$first" ] && echo yes || echo no)" yes
+is 'new file is recorded' "$(grep -c "	new$" "$slot/.src-mtimes")" 1
+is 'not a repo is a no-op' "$(bash "$mtimes" "$slot" "$work/root" && echo ok)" ok
+
 exit "$fail"
