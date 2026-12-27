@@ -18,10 +18,6 @@ inputs:
     description: '"true" mirrors to GitHub.'
     required: false
     default: "true"
-  version-commit:
-    description: '"false" when the tag already exists (published release): skip the version commit and publish on the tagged commit.'
-    required: false
-    default: "true"
   targets:
     description: 'JSON array of every target triple that must have a binary, darwin included.'
     required: true
@@ -133,69 +129,12 @@ runs:
         MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
         RELEASE_SIGNING_PUBKEY: RWTVrqFS7EuVqssBkmxckIHagYOZcLz4beDvFcAxtiDSqqVvl3fjobl4
       run: "$GITHUB_ACTION_PATH/sign.sh"
-    # build-target writes the version into Cargo.toml only for the build; commit
-    # it so the tag points at source whose workspace version == the tag (git-dep
-    # consumers pinning ?tag= resolve the right version).
-    - name: Check out repo for version-bump commit
-      if: ${{ inputs.draft != 'true' && inputs.version-commit != 'false' }}
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        ref: ${{ github.sha }}
-        fetch-depth: 1
-        token: ${{ inputs.release-token }}
-        path: repo
-    - name: Set up Rust (dtolnay/rust-toolchain)
-      if: ${{ inputs.draft != 'true' && inputs.version-commit != 'false' }}
-      uses: dtolnay/rust-toolchain@stable
-    - name: Write release version (write-release-version)
-      if: ${{ inputs.draft != 'true' && inputs.version-commit != 'false' }}
-      uses: argyle-labs/.github/.github/actions/write-release-version@main
-      with:
-        version: ${{ steps.rel.outputs.version }}
-        working-directory: repo
-    - name: Commit release version
-      id: bump
-      if: ${{ inputs.draft != 'true' && inputs.version-commit != 'false' }}
-      shell: bash
-      working-directory: repo
-      env:
-        REL_VERSION: ${{ steps.rel.outputs.version }}
-        TAG: ${{ steps.rel.outputs.tag }}
-        REF_NAME: ${{ github.ref_name }}
-        BUILT_SHA: ${{ github.sha }}
-      run: |
-        set -euo pipefail
-        case "$GITHUB_REF" in
-          refs/heads/*) ;;
-          *) echo "::error::release must run from a branch, got ${GITHUB_REF}"; exit 1 ;;
-        esac
-        git config user.name  "orca-release-bot"
-        git config user.email "release-bot@argyle-labs.local"
-        git fetch --depth=2 origin "refs/heads/${REF_NAME}"
-        tip="$(git rev-parse FETCH_HEAD)"
-        tip_version="$(git show FETCH_HEAD:Cargo.toml | grep -m1 '^version = ' | sed 's/version = "\(.*\)"/\1/' || true)"
-        if [ "$(git rev-parse FETCH_HEAD^ 2>/dev/null || true)" = "$BUILT_SHA" ] && [ "$tip_version" = "$REL_VERSION" ]; then
-          echo "bump to ${REL_VERSION} already on ${REF_NAME} at ${tip}"
-          sha="$tip"
-        else
-          git add Cargo.toml Cargo.lock
-          if git diff --cached --quiet; then
-            echo "committed version already ${REL_VERSION} — nothing to commit"
-          else
-            git commit -m "chore: release ${TAG}"
-            git push origin "HEAD:refs/heads/${REF_NAME}" ||
-              { echo "::error::${REF_NAME} moved since this run started (built ${BUILT_SHA}, branch is now ${tip}). Start a new release run from the current ${REF_NAME}; re-running this run cannot succeed."; exit 1; }
-          fi
-          sha="$(git rev-parse HEAD)"
-        fi
-        echo "sha=${sha}" >> "$GITHUB_OUTPUT"
-        echo "→ tag ${TAG} will point at ${sha}"
     - name: Publish to Gitea (publish-gitea)
       uses: argyle-labs/.github/.github/actions/publish-gitea@main
       with:
         gitea-token: ${{ inputs.release-token }}
         tag: ${{ steps.rel.outputs.tag }}
-        target-commitish: ${{ steps.bump.outputs.sha || github.sha }}
+        target-commitish: ${{ github.sha }}
         name: ${{ steps.rel.outputs.rel-name }}
         body: ${{ inputs.notes }}
         prerelease: ${{ steps.rel.outputs.prerelease }}

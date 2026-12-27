@@ -43,8 +43,8 @@ runs:
         TARGET: ${{ inputs.target }}
       run: |
         set -euo pipefail
+        export ORCA_RELEASE_VERSION="$REL_VERSION"
         source scripts/release-lib.sh
-        write_cargo_version "$REL_VERSION"
         # build_os_packages runs the host binary; artifacts drop +x.
         chmod +x "dist-release/orca-${TARGET}"
         if declare -F build_os_packages >/dev/null; then build_os_packages; else build_native_packages; fi

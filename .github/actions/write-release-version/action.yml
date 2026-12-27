@@ -3,7 +3,9 @@ description: >
   Write a release version into the workspace Cargo.toml: the first
   `version = "..."` line plus every internal path-dep `=<old>` pin, then
   refresh the member entries of Cargo.lock, failing if any non-member entry
-  moves. Exports ORCA_RELEASE_VERSION. The one place release version bumps live.
+  moves. Exports ORCA_RELEASE_VERSION. Only crate publishing uses it, after the
+  release build, because a registry crate's version is its Cargo.toml version;
+  builds never edit Cargo.toml.
 
 inputs:
   version:

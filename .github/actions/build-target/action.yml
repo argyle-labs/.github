@@ -3,8 +3,8 @@ description: >
   Cross-compile the release binaries for a single target triple. Ports the
   proven plugin-release recipe: zig + cargo-zigbuild cross-compilation with
   darwin built FROM Linux via a provisioned macOS SDK (no macOS runner), musl
-  fully static. Optionally writes a computed version into Cargo.toml (with a
-  Cargo.lock refresh + guard) before building. Leaves binaries at
+  fully static. A release version is exported as ORCA_RELEASE_VERSION, never
+  written into Cargo.toml, so compile inputs match the CI build. Leaves binaries at
   target/<triple>/<profile>/<bin>; STAGING/naming is the caller's job (orca and
   plugin asset conventions differ).
 
@@ -17,8 +17,8 @@ inputs:
     required: true
   version:
     description: >
-      Release version (no v prefix) to bake into Cargo.toml before building.
-      Empty = build at the committed version (CI build path — no write).
+      Release version (no v prefix), exported as ORCA_RELEASE_VERSION for the
+      one crate that reports it. Empty = the committed placeholder version.
     required: false
     default: ""
   macos-sdk-version:
@@ -33,11 +33,12 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Write release version (write-release-version)
+    - name: Export release version
       if: ${{ inputs.version != '' }}
-      uses: argyle-labs/.github/.github/actions/write-release-version@main
-      with:
-        version: ${{ inputs.version }}
+      shell: bash
+      env:
+        REL_VERSION: ${{ inputs.version }}
+      run: echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
 
     - name: Install cross toolchain (zig + cargo-zigbuild)
       if: ${{ inputs.target != 'x86_64-unknown-linux-gnu' }}
