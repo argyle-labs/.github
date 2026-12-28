@@ -34,7 +34,7 @@ git rm -q --cached crates/b/clippy.toml
 git mv crates/a/.clippy.toml crates/.clippy.toml
 [ "$base" != "$(digest)" ] || fail "moving a clippy config kept the digest"
 
-probe() { env -u RUSTC_BOOTSTRAP /bin/bash "$boot" /bin/sh -c 'printf %s "${RUSTC_BOOTSTRAP:-unset}"' _ "$@"; }
+probe() { env -u RUSTC_BOOTSTRAP /bin/bash "$boot" /bin/sh -c "printf %s \"\${RUSTC_BOOTSTRAP:-unset}\"" _ "$@"; }
 [ "$(probe --crate-name x -Zchecksum-hash-algorithm=blake3)" = 1 ] || fail "joined -Z flag did not bootstrap"
 [ "$(probe --crate-name x -Z checksum-hash-algorithm=blake3)" = 1 ] || fail "separate -Z flag did not bootstrap"
 [ "$(probe --crate-name build_script_probe --emit=metadata)" = unset ] || fail "a probe without the flag was bootstrapped"
