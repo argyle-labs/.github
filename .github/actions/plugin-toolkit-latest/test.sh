@@ -13,7 +13,10 @@ cat > "$root/bin/cargo" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$CARGO_LOG"
 [ -z "${CARGO_FAIL:-}" ] || { echo "$CARGO_FAIL" >&2; exit 101; }
-if [ "$1 $2" = "update -p" ] && [ "${4:-}" = --precise ]; then
+if [ "$1 $2" = "update -p" ] && [ "${4:-}" = --precise ] && [[ "$5" =~ ^[0-9a-f]{40}$ ]]; then
+  [ -z "${CARGO_NOOP_GIT:-}" ] || exit 0
+  sed -i.bak "s|^\(source = \"git+https://github.com/argyle-labs/orca?branch=main#\)[0-9a-f]*\"|\1$5\"|" Cargo.lock
+elif [ "$1 $2" = "update -p" ] && [ "${4:-}" = --precise ]; then
   awk -v p="$3" -v v="$5" '/^name = /{n=$3; gsub(/"/,"",n)} /^version = / && n==p {$0="version = \"" v "\""} {print}' Cargo.lock > Cargo.lock.new
   mv Cargo.lock.new Cargo.lock
 fi
@@ -243,18 +246,52 @@ plugin-toolkit = { git = "https://github.com/argyle-labs/orca", branch = "main",
 
 [build-dependencies]
 plugin-toolkit-build = { git = "https://github.com/argyle-labs/orca", branch = "main", package = "orca-plugin-toolkit-build" }'
-sha=e0fec0465732cc67f314e544684f68bce4f9c99e
-for want in "" 0.2.1; do
-  dir=$(fixture "git-main${want:+-version}" "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$sha")
-  cp "$dir/Cargo.toml" "$root/git-main.toml"
+old=e0fec0465732cc67f314e544684f68bce4f9c99e
+newrepo() {
+  git init -q -b main "$root/$1"
+  git -C "$root/$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$2"
+  git -C "$root/$1" rev-parse HEAD
+}
+head=$(newrepo mirror one)
+export ORCA_GIT_URL="$root/mirror" ORCA_UPSTREAM_GIT_URL="$root/mirror"
+git_run() {
   : > "$CARGO_LOG"; : > "$root/out"
-  (cd "$dir" && VERSION=$want GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null) && rc=0 || rc=$?
-  is "git main${want:+ with VERSION}: exit 0" "$rc" 0
-  is "git main${want:+ with VERSION}: no cargo calls" "$(cat "$CARGO_LOG")" ''
-  is "git main${want:+ with VERSION}: manifest untouched" "$(cmp -s "$dir/Cargo.toml" "$root/git-main.toml" && echo same)" same
+  (cd "$1" && VERSION=${2:-} GITHUB_OUTPUT="$root/out" /bin/bash "$script" >"$root/err" 2>&1)
+}
+for want in "" 0.2.1; do
+  name="git-main${want:+-version}"
+  dir=$(EXTRA_LOCK=orca-plugin-macros fixture "$name" "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$old")
+  cp "$dir/Cargo.toml" "$root/git-main.toml"
+  git_run "$dir" "$want" && rc=0 || rc=$?
+  is "$name: exit 0" "$rc" 0
+  is "$name: one precise update moves the git source" "$(paste -sd';' - < "$CARGO_LOG")" "update -p orca-plugin-toolkit --precise $head"
+  is "$name: lock at main" "$(grep -c "#$head\"" "$dir/Cargo.lock")" 3
+  is "$name: versions carry sha" "$(cat "$root/out")" "versions=orca-plugin-toolkit@0.2.1-rc.47#$head,orca-plugin-toolkit-build@0.2.1-rc.47#$head,orca-plugin-macros@0.2.1-rc.47#$head"
+  is "$name: manifest untouched" "$(cmp -s "$dir/Cargo.toml" "$root/git-main.toml" && echo same)" same
 done
 
-dir=$(fixture git-other-branch "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=dev#$sha")
+dir=$(fixture git-pinned-sha "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$head")
+git_run "$dir" "0.2.1-rc.47#$old" && rc=0 || rc=$?
+is 'git pinned sha: exit 0' "$rc" 0
+is 'git pinned sha: lock at requested sha' "$(grep -c "#$old\"" "$dir/Cargo.lock")" 2
+
+upstream_head=$(newrepo upstream two)
+dir=$(fixture git-mirror-lags "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$old")
+ORCA_UPSTREAM_GIT_URL="$root/upstream" git_run "$dir" && rc=0 || rc=$?
+is 'git mirror lags: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+is 'git mirror lags: error' "$(grep -c "mirror lags.*$head.*$upstream_head" "$root/err")" 1
+is 'git mirror lags: no cargo calls' "$(cat "$CARGO_LOG")" ''
+
+dir=$(fixture git-mirror-missing "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$old")
+ORCA_GIT_URL="$root/nope" git_run "$dir" && rc=0 || rc=$?
+is 'git mirror unreachable: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+
+dir=$(fixture git-not-moved "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$old")
+CARGO_NOOP_GIT=1 git_run "$dir" && rc=0 || rc=$?
+is 'git not moved: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
+is 'git not moved: names stale crates' "$(grep -c "orca-plugin-toolkit#$old,orca-plugin-toolkit-build#$old" "$root/err")" 1
+
+dir=$(fixture git-other-branch "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=dev#$old")
 : > "$CARGO_LOG"
 (cd "$dir" && VERSION=0.2.1 GITHUB_OUTPUT="$root/out" /bin/bash "$script" >/dev/null 2>&1) && rc=0 || rc=$?
 is 'git other branch with VERSION: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes

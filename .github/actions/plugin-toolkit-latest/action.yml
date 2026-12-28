@@ -15,6 +15,14 @@ description: >
   that version instead: a missing Cargo.lock, a toolkit absent from it or not
   from a sparse registry, or any `orca-*` lock entry not at exactly that
   version from a sparse registry is an error.
+  Crates locked to git+https://github.com/argyle-labs/orca?branch=main (and
+  every other orca-* lock entry from that source) are moved with
+  `cargo update --precise` to orca main's current HEAD, resolved by
+  `git ls-remote` on ORCA_GIT_URL (default the GitHub mirror). When the run's
+  forge (GITHUB_SERVER_URL, or ORCA_UPSTREAM_GIT_URL) is not github.com, its
+  orca main must equal the mirror's or the step fails rather than build stale.
+  Their `versions` entries are `crate@version#sha`, so pass keys change when
+  orca main moves; a `version` input of `<ver>#<sha>` pins them to that sha.
 
 inputs:
   working-directory:
