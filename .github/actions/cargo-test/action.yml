@@ -48,7 +48,7 @@ runs:
   using: composite
   steps:
     - name: Fetch artifacts
-      uses: argyle-labs/.github/.github/actions/fetch-artifacts@main
+      uses: argyle-labs/.github/.github/actions/fetch-artifacts@ci/speed-pass-2-proof
       with:
         artifacts: ${{ inputs.artifacts }}
 
@@ -60,7 +60,7 @@ runs:
         path: ${{ inputs.working-directory }}
 
     - name: Coverage report (cargo llvm-cov)
-      uses: argyle-labs/.github/.github/actions/cargo-llvm-cov@main
+      uses: argyle-labs/.github/.github/actions/cargo-llvm-cov@ci/speed-pass-2-proof
       if: ${{ inputs.coverage == 'true' }}
       with:
         working-directory: ${{ inputs.working-directory }}

@@ -22,7 +22,7 @@ runs:
   steps:
     - name: Release tag
       id: rel
-      uses: argyle-labs/.github/.github/actions/release-tag@main
+      uses: argyle-labs/.github/.github/actions/release-tag@ci/speed-pass-2-proof
       with:
         tag: ${{ inputs.tag }}
     - name: Check out release branch
@@ -42,7 +42,7 @@ runs:
         [ "$(git rev-parse HEAD)" = "$(git rev-parse "$TAG^{commit}")" ] || { echo "::error::HEAD is not $TAG"; exit 1; }
         echo "Publishing from $TAG ($(git rev-parse HEAD))"
     - name: Write release version (write-release-version)
-      uses: argyle-labs/.github/.github/actions/write-release-version@main
+      uses: argyle-labs/.github/.github/actions/write-release-version@ci/speed-pass-2-proof
       with:
         version: ${{ steps.rel.outputs.version }}
     - name: Commit release version locally
@@ -55,7 +55,7 @@ runs:
         git -c user.name=orca-release -c user.email=orca-release@localhost -c commit.gpgsign=false \
           commit -q -am "release $TAG"
     - name: Fetch dependencies (cargo fetch)
-      uses: argyle-labs/.github/.github/actions/cargo-fetch@main
+      uses: argyle-labs/.github/.github/actions/cargo-fetch@ci/speed-pass-2-proof
     - name: Publish crates in dependency order (publish-crates.sh)
       id: publish
       shell: bash
@@ -81,7 +81,7 @@ runs:
         echo "names=$names" >> "$GITHUB_OUTPUT"
     - name: Link crates to repository (link-packages)
       if: ${{ steps.crates.outputs.names != '' && inputs.registry-token != '' }}
-      uses: argyle-labs/.github/.github/actions/link-packages@main
+      uses: argyle-labs/.github/.github/actions/link-packages@ci/speed-pass-2-proof
       with:
         token: ${{ inputs.registry-token }}
         type: cargo

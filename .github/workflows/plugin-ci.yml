@@ -133,7 +133,7 @@ jobs:
         run: rm -f .cargo/config.toml
 
       - name: Plugin deps policy
-        uses: argyle-labs/.github/.github/actions/plugin-deps-policy@main
+        uses: argyle-labs/.github/.github/actions/plugin-deps-policy@ci/speed-pass-2-proof
         with:
           allow: ${{ inputs.deps-policy-allow }}
 
@@ -214,13 +214,13 @@ jobs:
 
       - name: sccache wrappers
         if: env.SCCACHE_UP == '1'
-        uses: argyle-labs/.github/.github/actions/sccache-guard@main
+        uses: argyle-labs/.github/.github/actions/sccache-guard@ci/speed-pass-2-proof
         with:
           check: install
           cc: 'true'
 
       - name: sccache read-only check
-        uses: argyle-labs/.github/.github/actions/sccache-guard@main
+        uses: argyle-labs/.github/.github/actions/sccache-guard@ci/speed-pass-2-proof
         with:
           check: errlog
 
@@ -272,7 +272,7 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Use latest released orca-plugin-toolkit
-        uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
+        uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@ci/speed-pass-2-proof
 
       - name: Fetch dependencies
         run: |
@@ -318,6 +318,6 @@ jobs:
 
       - name: sccache read-only check (stats)
         if: ${{ !cancelled() }}
-        uses: argyle-labs/.github/.github/actions/sccache-guard@main
+        uses: argyle-labs/.github/.github/actions/sccache-guard@ci/speed-pass-2-proof
         with:
           check: stats

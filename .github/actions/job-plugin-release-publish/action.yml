@@ -105,7 +105,7 @@ runs:
 
     - name: Release tag
       id: rel
-      uses: argyle-labs/.github/.github/actions/release-tag@main
+      uses: argyle-labs/.github/.github/actions/release-tag@ci/speed-pass-2-proof
       with:
         tag: ${{ inputs.tag || env.TAG }}
 
@@ -144,7 +144,7 @@ runs:
 
     - name: Promote image
       if: ${{ inputs.image-name != '' }}
-      uses: argyle-labs/.github/.github/actions/image-promote@main
+      uses: argyle-labs/.github/.github/actions/image-promote@ci/speed-pass-2-proof
       with:
         name: ${{ inputs.image-name }}
         tags: |
@@ -170,7 +170,7 @@ runs:
 
     - name: Link image to repository (link-packages)
       if: ${{ inputs.image-name != '' && inputs.registry-token != '' }}
-      uses: argyle-labs/.github/.github/actions/link-packages@main
+      uses: argyle-labs/.github/.github/actions/link-packages@ci/speed-pass-2-proof
       with:
         token: ${{ inputs.registry-token }}
         type: container
@@ -209,7 +209,7 @@ runs:
       id: ghcr-login
       if: ${{ inputs.image-name != '' && inputs.image-public == 'true' }}
       continue-on-error: true
-      uses: argyle-labs/.github/.github/actions/registry-login@main
+      uses: argyle-labs/.github/.github/actions/registry-login@ci/speed-pass-2-proof
       with:
         registry: ghcr.io
         setup-buildx: "false"

@@ -22,7 +22,7 @@ runs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
     - name: orca rules
       id: rules
-      uses: argyle-labs/.github/.github/actions/orca-rules@main
+      uses: argyle-labs/.github/.github/actions/orca-rules@ci/speed-pass-2-proof
       with:
         tools: typos taplo cargo-machete
         orca-version-floor: ${{ inputs.orca-version-floor }}

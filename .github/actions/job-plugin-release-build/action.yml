@@ -82,7 +82,7 @@ runs:
         fetch-depth: 0
     - name: Release tag
       id: rel
-      uses: argyle-labs/.github/.github/actions/release-tag@main
+      uses: argyle-labs/.github/.github/actions/release-tag@ci/speed-pass-2-proof
       with:
         tag: ${{ inputs.tag || env.TAG }}
     - name: Fetch prebuilt UI (real frontend for UI plugins; skipped otherwise)
@@ -92,7 +92,7 @@ runs:
         name: ui-dist
         path: ui/dist
     - id: build
-      uses: argyle-labs/.github/.github/actions/plugin-build@main
+      uses: argyle-labs/.github/.github/actions/plugin-build@ci/speed-pass-2-proof
       with:
         target: ${{ inputs.target }}
         version: ${{ inputs.version || steps.rel.outputs.version }}

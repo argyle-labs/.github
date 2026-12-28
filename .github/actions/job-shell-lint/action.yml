@@ -63,4 +63,4 @@ runs:
         docker start -a "$ctr"
     - name: CI summary
       if: ${{ !cancelled() }}
-      uses: argyle-labs/.github/.github/actions/ci-summary@main
+      uses: argyle-labs/.github/.github/actions/ci-summary@ci/speed-pass-2-proof

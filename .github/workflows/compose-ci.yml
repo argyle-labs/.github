@@ -34,6 +34,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Compose validate
-        uses: argyle-labs/.github/.github/actions/job-compose-validate@main
+        uses: argyle-labs/.github/.github/actions/job-compose-validate@ci/speed-pass-2-proof
         with:
           paths: ${{ inputs.paths }}

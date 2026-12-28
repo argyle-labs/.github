@@ -31,11 +31,11 @@ runs:
         fetch-depth: 0
     - name: Compute version
       id: cv
-      uses: argyle-labs/.github/.github/actions/compute-version@main
+      uses: argyle-labs/.github/.github/actions/compute-version@ci/speed-pass-2-proof
       with:
         bump: ${{ inputs.bump }}
     - name: Replace draft
-      uses: argyle-labs/.github/.github/actions/release-draft@main
+      uses: argyle-labs/.github/.github/actions/release-draft@ci/speed-pass-2-proof
       with:
         release-token: ${{ inputs.release-token }}
         tag: ${{ steps.cv.outputs.stable-tag }}

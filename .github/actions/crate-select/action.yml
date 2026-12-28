@@ -70,7 +70,7 @@ runs:
     - name: Crate hashes
       id: src
       if: ${{ inputs.hashes == '' }}
-      uses: argyle-labs/.github/.github/actions/crate-hashes@main
+      uses: argyle-labs/.github/.github/actions/crate-hashes@ci/speed-pass-2-proof
       with:
         image: ${{ inputs.image }}
         workflow-file: ${{ inputs.workflow-file }}
@@ -78,7 +78,7 @@ runs:
         slices: ${{ inputs.slices }}
     - name: Check pass cache
       id: pass
-      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
+      uses: argyle-labs/.github/.github/actions/ci-pass-cache@ci/speed-pass-2-proof
       with:
         mode: check-batch
         job: ${{ inputs.job }}

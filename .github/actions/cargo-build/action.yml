@@ -36,12 +36,12 @@ runs:
   using: composite
   steps:
     - name: Fetch artifacts
-      uses: argyle-labs/.github/.github/actions/fetch-artifacts@main
+      uses: argyle-labs/.github/.github/actions/fetch-artifacts@ci/speed-pass-2-proof
       with:
         artifacts: ${{ inputs.artifacts }}
 
     - name: Fetch dependencies
-      uses: argyle-labs/.github/.github/actions/cargo-fetch@main
+      uses: argyle-labs/.github/.github/actions/cargo-fetch@ci/speed-pass-2-proof
       with:
         working-directory: ${{ inputs.working-directory }}
 

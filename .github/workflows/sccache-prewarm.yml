@@ -115,7 +115,7 @@ jobs:
         run: timeout 60 sccache --start-server
 
       - name: sccache wrapper
-        uses: argyle-labs/.github/.github/actions/sccache-guard@main
+        uses: argyle-labs/.github/.github/actions/sccache-guard@ci/speed-pass-2-proof
         with:
           check: install
 

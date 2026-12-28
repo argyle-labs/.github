@@ -39,7 +39,7 @@ runs:
   steps:
     - name: Release tag
       id: rel
-      uses: argyle-labs/.github/.github/actions/release-tag@main
+      uses: argyle-labs/.github/.github/actions/release-tag@ci/speed-pass-2-proof
       with:
         tag: ${{ inputs.tag }}
     - name: Checkout
@@ -56,7 +56,7 @@ runs:
         echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
         rustup target add "$TARGET" || true
     - name: Build darwin binary natively (mint-cargo-slot)
-      uses: argyle-labs/.github/.github/actions/mint-cargo-slot@main
+      uses: argyle-labs/.github/.github/actions/mint-cargo-slot@ci/speed-pass-2-proof
       with:
         scope: ${{ inputs.slot-scope }}
         target: ${{ inputs.target }}

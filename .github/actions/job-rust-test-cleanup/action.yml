@@ -15,6 +15,6 @@ runs:
   using: composite
   steps:
     - name: Delete test archive
-      uses: argyle-labs/.github/.github/actions/delete-artifact@main
+      uses: argyle-labs/.github/.github/actions/delete-artifact@ci/speed-pass-2-proof
       with:
         name: ${{ inputs.name }}

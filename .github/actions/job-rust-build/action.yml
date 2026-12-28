@@ -128,7 +128,7 @@ runs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
     - name: Use latest released orca-plugin-toolkit
       id: toolkit
-      uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
+      uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@ci/speed-pass-2-proof
     - name: Test pass markers
       id: shards
       shell: bash
@@ -152,7 +152,7 @@ runs:
         fi
     - name: Select crates
       id: sel
-      uses: argyle-labs/.github/.github/actions/crate-select@main
+      uses: argyle-labs/.github/.github/actions/crate-select@ci/speed-pass-2-proof
       with:
         job: build${{ steps.shards.outputs.suffix }}
         also-require: ${{ steps.shards.outputs.jobs }}
@@ -205,7 +205,7 @@ runs:
       run: echo "Unchanged — reusing build + test pass for every crate" | tee -a "$GITHUB_STEP_SUMMARY"
     - name: Set up Rust (toolchain, sccache)
       if: ${{ steps.sel.outputs.selection != '' || steps.size.outputs.run == 'true' }}
-      uses: argyle-labs/.github/.github/actions/rust-setup@main
+      uses: argyle-labs/.github/.github/actions/rust-setup@ci/speed-pass-2-proof
       with:
         drop-cargo-config: ${{ inputs.drop-cargo-config }}
         fast-linker: 'true'
@@ -225,6 +225,7 @@ runs:
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
+          CARGO_LOG=cargo::core::compiler::fingerprint=info
     - name: Pin workspace version
       if: ${{ (steps.sel.outputs.selection != '' || steps.size.outputs.run == 'true') && inputs.version-env != '' }}
       shell: bash
@@ -235,7 +236,7 @@ runs:
         echo "$VAR=0.0.0-dev+gci" >> "$GITHUB_ENV"
     - name: Build test archive (cargo llvm-cov nextest-archive)
       if: ${{ steps.sel.outputs.selection != '' }}
-      uses: argyle-labs/.github/.github/actions/cargo-build@main
+      uses: argyle-labs/.github/.github/actions/cargo-build@ci/speed-pass-2-proof
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         args: ${{ steps.sel.outputs.packages }} ${{ inputs.features }}
@@ -255,12 +256,12 @@ runs:
         retention-days: 1
     - name: Fetch UI build for size baseline
       if: ${{ steps.size.outputs.run == 'true' && steps.sel.outputs.selection == '' && inputs.ui == 'true' }}
-      uses: argyle-labs/.github/.github/actions/fetch-artifacts@main
+      uses: argyle-labs/.github/.github/actions/fetch-artifacts@ci/speed-pass-2-proof
       with:
         artifacts: vite-dist:ui/dist
     - name: Release profile for size check
       if: ${{ steps.size.outputs.run == 'true' }}
-      uses: argyle-labs/.github/.github/actions/rust-release-profile@main
+      uses: argyle-labs/.github/.github/actions/rust-release-profile@ci/speed-pass-2-proof
       with:
         strip: symbols
         lto: "true"
@@ -431,7 +432,7 @@ runs:
         cargo test --locked ${args[@]+"${args[@]}"} --doc
     - name: Test (cargo nextest)
       if: ${{ steps.sel.outputs.selection != '' && inputs.run-tests == 'true' }}
-      uses: argyle-labs/.github/.github/actions/cargo-test@main
+      uses: argyle-labs/.github/.github/actions/cargo-test@ci/speed-pass-2-proof
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         download: 'false'
@@ -447,7 +448,7 @@ runs:
       run: echo "tested=$(jq -c . <<< "$MISSING")" >> "$GITHUB_OUTPUT"
     - name: Plugin size check
       if: ${{ steps.size.outputs.run == 'true' }}
-      uses: argyle-labs/.github/.github/actions/plugin-size-check@main
+      uses: argyle-labs/.github/.github/actions/plugin-size-check@ci/speed-pass-2-proof
       with:
         base-ref: ${{ github.event.pull_request.base.sha }}
         base-dist-dir: ${{ github.event_name == 'pull_request' && steps.size-key.outputs.dir || '' }}
@@ -458,7 +459,7 @@ runs:
         target: ${{ steps.size-bins.outputs.target }}
     - name: Record pass
       if: ${{ success() && steps.sel.outputs.selection != '' }}
-      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
+      uses: argyle-labs/.github/.github/actions/ci-pass-cache@ci/speed-pass-2-proof
       with:
         mode: record-batch
         job: build${{ steps.shards.outputs.suffix }}
@@ -469,4 +470,4 @@ runs:
         secret-key: ${{ inputs.sccache-secret-key }}
     - name: CI summary
       if: ${{ !cancelled() }}
-      uses: argyle-labs/.github/.github/actions/ci-summary@main
+      uses: argyle-labs/.github/.github/actions/ci-summary@ci/speed-pass-2-proof

@@ -20,7 +20,7 @@ runs:
   steps:
     - name: Release tag
       id: rel
-      uses: argyle-labs/.github/.github/actions/release-tag@main
+      uses: argyle-labs/.github/.github/actions/release-tag@ci/speed-pass-2-proof
       with:
         tag: ${{ inputs.tag }}
     - name: Checkout
@@ -46,7 +46,7 @@ runs:
         REL_VERSION: ${{ steps.rel.outputs.version }}
       run: echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
     - name: Build OS packages (package-native)
-      uses: argyle-labs/.github/.github/actions/package-native@main
+      uses: argyle-labs/.github/.github/actions/package-native@ci/speed-pass-2-proof
     - name: Assemble checksums + install.sh
       shell: bash
       run: |
