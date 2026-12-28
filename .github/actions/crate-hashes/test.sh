@@ -186,7 +186,7 @@ copy_run() { WORKFLOW_FILE=.github/workflows/ci.yml bash "$copied"; }
 actions_check() {
   local name=$1 file=$2 want=$3 before after
   before=$(copy_run | jq -c .)
-  echo changed >> "$shared_copy/gh/$file"
+  echo "# changed" >> "$shared_copy/gh/$file"
   after=$(copy_run | jq -c .)
   if { [ "$want" = moves ] && [ "$before" != "$after" ]; } || { [ "$want" = keeps ] && [ "$before" = "$after" ]; }; then
     echo "ok: $name"
