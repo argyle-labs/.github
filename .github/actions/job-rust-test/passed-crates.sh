@@ -33,7 +33,7 @@ results=$(awk '
     next
   }
   /^\/testcase>/ { emit(); next }
-  /^(failure|error)[[:space:]>\/]/ { if (open) status = "fail"; next }
+  /^(failure|error|rerunFailure|rerunError)[[:space:]>\/]/ { if (open) status = "fail"; next }
   /^skipped[[:space:]>\/]/ { if (open && status == "pass") status = "skip"; next }
   END { emit() }
 ' "$JUNIT")

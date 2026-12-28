@@ -98,6 +98,9 @@ expect '["e","q"]' "a test missing from the report fails its crate" JUNIT="$work
 sed 's#<flakyFailure#<failure#; s#</flakyFailure>#</failure>#' "$work/junit.xml" > "$work/itfail.xml"
 expect '["e","q"]' "a failure in any binary of a crate fails the crate" JUNIT="$work/itfail.xml" LISTING="$work/list.json" CRATES="$all"
 
+sed 's#<flakyFailure#<rerunFailure#; s#</flakyFailure>#</rerunFailure>#' "$work/junit.xml" > "$work/rerun.xml"
+expect '["e","q"]' "a rerun failure fails the crate" JUNIT="$work/rerun.xml" LISTING="$work/list.json" CRATES="$all"
+
 head -c 400 "$work/junit.xml" > "$work/truncated.xml"
 expect '[]' "a truncated report records nothing it lacks" JUNIT="$work/truncated.xml" LISTING="$work/list.json" CRATES='["a","e","q"]'
 
