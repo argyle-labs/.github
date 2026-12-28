@@ -212,13 +212,19 @@ runs:
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
+    # A stale report must never stand in for this run's results.
+    - name: Clear JUnit report
+      if: ${{ steps.run.outputs.filter != '' }}
+      shell: bash
+      run: rm -f target/nextest/default/junit.xml
     - name: Test (cargo nextest)
+      id: test
       if: ${{ steps.run.outputs.filter != '' }}
       uses: argyle-labs/.github/.github/actions/cargo-test@main
       with:
         artifacts: ${{ inputs.ui == 'true' && 'vite-dist:ui/dist' || '' }}
         doctests: 'false'
-        nextest-args: --no-fail-fast --no-tests=pass ${{ steps.run.outputs.filter != 'all' && format('-E {0}', steps.run.outputs.filter) || '' }}
+        nextest-args: --no-fail-fast --no-tests=pass --tool-config-file argyle-ci:${{ github.action_path }}/nextest-junit.toml ${{ steps.run.outputs.filter != 'all' && format('-E {0}', steps.run.outputs.filter) || '' }}
         partition: ${{ inputs.partition }}
         coverage: ${{ steps.key.outputs.coverage }}
     - name: Record pass
@@ -229,6 +235,44 @@ runs:
         job: ${{ steps.key.outputs.job }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.run.outputs.crates }}
+        endpoint: ${{ inputs.sccache-endpoint }}
+        access-key: ${{ inputs.sccache-access-key }}
+        secret-key: ${{ inputs.sccache-secret-key }}
+    # On a failed run, the crates whose every expected test ran and passed
+    # (per the JUnit report against a listing with the same filter and
+    # shard) still record, so the next push re-tests only the rest.
+    - name: Crates that fully passed
+      id: partial
+      if: ${{ failure() && steps.test.outcome == 'failure' }}
+      shell: bash
+      env:
+        FILTER: ${{ steps.run.outputs.filter }}
+        PARTITION: ${{ inputs.partition }}
+        CRATES: ${{ steps.run.outputs.crates }}
+      run: |
+        set -euo pipefail
+        args=(--archive-file nextest-archive.tar.zst --workspace-remap . --message-format json)
+        [ "$FILTER" = all ] || args+=(-E "$FILTER")
+        [ -z "$PARTITION" ] || args+=(--partition "hash:$PARTITION")
+        listing="${RUNNER_TEMP:-/tmp}/nextest-list.json"
+        passed='[]'
+        if [ ! -s target/nextest/default/junit.xml ]; then
+          echo "::warning title=partial passes::no JUnit report; recording no crate passes"
+        elif ! LLVM_PROFILE_FILE=/dev/null cargo nextest list "${args[@]}" > "$listing"; then
+          echo "::warning title=partial passes::nextest list failed; recording no crate passes"
+        else
+          passed=$(JUNIT=target/nextest/default/junit.xml LISTING="$listing" bash "$GITHUB_ACTION_PATH/passed-crates.sh")
+        fi
+        echo "crates=$passed" >> "$GITHUB_OUTPUT"
+        echo "Recording passes for $(jq length <<< "$passed") of $(jq length <<< "$CRATES") crate(s) despite failures: $(jq -r 'join(" ")' <<< "$passed")" | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Record partial passes
+      if: ${{ failure() && steps.partial.outputs.crates != '' && steps.partial.outputs.crates != '[]' }}
+      uses: argyle-labs/.github/.github/actions/ci-pass-cache@main
+      with:
+        mode: record-batch
+        job: ${{ steps.key.outputs.job }}
+        hashes: ${{ steps.sel.outputs.hashes }}
+        crates: ${{ steps.partial.outputs.crates }}
         endpoint: ${{ inputs.sccache-endpoint }}
         access-key: ${{ inputs.sccache-access-key }}
         secret-key: ${{ inputs.sccache-secret-key }}
