@@ -280,7 +280,8 @@ common=$(
     echo "workflow=$workflow_blob"
     echo "actions=$actions"
     rustc -vV 2>/dev/null || true
-    git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml
+    git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml \
+      .config/nextest.toml clippy.toml .clippy.toml rustfmt.toml .rustfmt.toml
   } | sha256sum | cut -d' ' -f1
 )
 

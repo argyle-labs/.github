@@ -186,7 +186,7 @@ copy_run() { WORKFLOW_FILE=.github/workflows/ci.yml bash "$copied"; }
 actions_check() {
   local name=$1 file=$2 want=$3 before after
   before=$(copy_run | jq -c .)
-  echo changed >> "$shared_copy/gh/$file"
+  echo "# changed" >> "$shared_copy/gh/$file"
   after=$(copy_run | jq -c .)
   if { [ "$want" = moves ] && [ "$before" != "$after" ]; } || { [ "$want" = keeps ] && [ "$before" = "$after" ]; }; then
     echo "ok: $name"
@@ -198,5 +198,7 @@ actions_check() {
 actions_check 'an action off the Rust CI path moves nothing' actions/mirror-github/action.yml keeps
 actions_check 'a shared workflow moves nothing' workflows/mirror-sync.yml keeps
 actions_check 'an action the test job reaches moves every crate' actions/cargo-test/action.yml moves
+actions_check 'a script reached through dirname-of-script/.. moves every crate' actions/path-utils/normpath.sh moves
+actions_check 'a script reached through a here-dir/.. path moves every crate' actions/crate-latest/latest.sh moves
 rm -rf "$shared_copy"
 exit "$fail"
