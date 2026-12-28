@@ -1,0 +1,26 @@
+name: Actions release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: actions-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      # The release tag and the major-tag move happen here: a tag pushed with the job token does not trigger actions-major-tag.
+      - name: Tag and move major
+        run: bash .github/lib/actions-tag.sh release "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
