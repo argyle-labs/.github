@@ -149,8 +149,18 @@ if [ "${#git_deps[@]}" -gt 0 ]; then
       server=${GITHUB_SERVER_URL:-}
       upstream=${ORCA_UPSTREAM_GIT_URL-${server:+$server/argyle-labs/orca}}
       case "$upstream" in ""|https://github.com/*) ;; *)
-        up=$(main_sha "$upstream")
-        [ "$up" = "$sha" ] || { echo "::error title=orca mirror lags::$mirror main is $sha but $upstream main is $up; refusing to build against a stale toolkit. Re-run once the GitHub mirror has synced."; exit 1; }
+        tries=${ORCA_MIRROR_TRIES:-6}
+        for n in $(seq 1 "$tries"); do
+          up=$(main_sha "$upstream")
+          [ "$up" != "$sha" ] || break
+          if [ "$n" -eq "$tries" ]; then
+            echo "::error title=orca mirror lags::$mirror main is $sha but $upstream main is $up after $tries checks; refusing to build against a stale toolkit. Check the push mirror on $upstream, then re-run."
+            exit 1
+          fi
+          echo "::warning title=orca mirror lags::$mirror main is $sha, $upstream main is $up; re-checking in 30s ($n/$tries)"
+          sleep 30
+          sha=$(main_sha "$mirror")
+        done
         ;;
       esac
       ;;
@@ -158,7 +168,8 @@ if [ "${#git_deps[@]}" -gt 0 ]; then
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::'$sha' is not a full git sha"; exit 1; }
   echo "orca main: $sha"
   for p in "${git_deps[@]}"; do
-    orca_git_entries | grep -qxF -- "$p $sha" && continue
+    at=$(orca_git_entries | awk -v p="$p" '$1 == p { print $2 }')
+    [ -n "$at" ] && [ "$at" != "$sha" ] || continue
     retry cargo update -p "$p" --precise "$sha"
   done
   stale=$(orca_git_entries | awk -v want="$sha" '$2 != want { print $1 "#" $2 }' | paste -sd, -)

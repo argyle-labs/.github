@@ -14,6 +14,7 @@ cat > "$root/bin/cargo" <<'STUB'
 echo "$*" >> "$CARGO_LOG"
 [ -z "${CARGO_FAIL:-}" ] || { echo "$CARGO_FAIL" >&2; exit 101; }
 if [ "$1 $2" = "update -p" ] && [ "${4:-}" = --precise ] && [[ "$5" =~ ^[0-9a-f]{40}$ ]]; then
+  [ -z "${CARGO_DROP:-}" ] || D=$CARGO_DROP perl -0pi -e 's/\n\[\[package\]\]\nname = "\Q$ENV{D}\E"\n[^[]*//' Cargo.lock
   [ -z "${CARGO_NOOP_GIT:-}" ] || exit 0
   sed -i.bak "s|^\(source = \"git+https://github.com/argyle-labs/orca?branch=main#\)[0-9a-f]*\"|\1$5\"|" Cargo.lock
 elif [ "$1 $2" = "update -p" ] && [ "${4:-}" = --precise ]; then
@@ -269,6 +270,11 @@ for want in "" 0.2.1; do
   is "$name: versions carry sha" "$(cat "$root/out")" "versions=orca-plugin-toolkit@0.2.1-rc.47#$head,orca-plugin-toolkit-build@0.2.1-rc.47#$head,orca-plugin-macros@0.2.1-rc.47#$head"
   is "$name: manifest untouched" "$(cmp -s "$dir/Cargo.toml" "$root/git-main.toml" && echo same)" same
 done
+dir=$(EXTRA_LOCK=orca-plugin-macros fixture git-main-drops "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$old")
+CARGO_DROP=orca-plugin-macros git_run "$dir" && rc=0 || rc=$?
+is 'git main drops a crate: exit 0' "$rc" 0
+is 'git main drops a crate: no update for the dropped crate' "$(paste -sd';' - < "$CARGO_LOG")" "update -p orca-plugin-toolkit --precise $head"
+is 'git main drops a crate: versions omit it' "$(cat "$root/out")" "versions=orca-plugin-toolkit@0.2.1-rc.47#$head,orca-plugin-toolkit-build@0.2.1-rc.47#$head"
 
 dir=$(fixture git-pinned-sha "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$head")
 git_run "$dir" "0.2.1-rc.47#$old" && rc=0 || rc=$?
@@ -277,7 +283,7 @@ is 'git pinned sha: lock at requested sha' "$(grep -c "#$old\"" "$dir/Cargo.lock
 
 upstream_head=$(newrepo upstream two)
 dir=$(fixture git-mirror-lags "$gitdeps" "git+https://github.com/argyle-labs/orca?branch=main#$old")
-ORCA_UPSTREAM_GIT_URL="$root/upstream" git_run "$dir" && rc=0 || rc=$?
+ORCA_MIRROR_TRIES=1 ORCA_UPSTREAM_GIT_URL="$root/upstream" git_run "$dir" && rc=0 || rc=$?
 is 'git mirror lags: non-zero exit' "$([ "$rc" -ne 0 ] && echo yes || echo no)" yes
 is 'git mirror lags: error' "$(grep -c "mirror lags.*$head.*$upstream_head" "$root/err")" 1
 is 'git mirror lags: no cargo calls' "$(cat "$CARGO_LOG")" ''
