@@ -37,23 +37,10 @@ source "$GITHUB_ACTION_PATH/../path-utils/normpath.sh"
 if [ -z "$ACTIONS" ]; then
   actions=$(cd "$shared" && find actions workflows lib -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
 else
-    read -ra queue <<< "$ACTIONS"
-    declare -A seen=()
-    while ((${#queue[@]})); do
-      a=${queue[0]}
-      queue=("${queue[@]:1}")
-      [ -n "${seen[$a]:-}" ] && continue
-      if [ ! -d "$shared/actions/$a" ]; then
-        echo "::error title=source-hash::actions entry '$a' is not a shared action"
-        exit 1
-      fi
-      seen[$a]=1
-      while IFS= read -r dep; do
-        queue+=("$dep")
-      done < <(grep -rhoE 'argyle-labs/\.github/\.github/actions/[A-Za-z0-9_-]+@|GITHUB_ACTION_PATH}?/\.\./[A-Za-z0-9_-]+/' "$shared/actions/$a" | sed -E 's#.*actions/([^@]+)@#\1#; s#.*/\.\./([^/]+)/#\1#')
-    done
-    actions=$(cd "$shared/actions" && printf '%s\0' "${!seen[@]}" | LC_ALL=C sort -z | xargs -0 -I{} find {} -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
-    actions=$( { echo "$actions"; cd "$shared" && find lib -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; } | sha256sum | cut -d' ' -f1)
+  # shellcheck source=/dev/null
+  source "$GITHUB_ACTION_PATH/../path-utils/actions-hash.sh"
+  read -ra named <<< "$ACTIONS"
+  actions=$(actions_hash "$shared" "${named[@]}")
   fi
   if [ -n "$PATHS" ]; then
     read -ra paths <<< "$(tr '\n' ' ' <<< "$PATHS")"

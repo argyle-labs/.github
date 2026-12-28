@@ -54,8 +54,11 @@ if [ -z "$workflow_blob" ]; then
   exit 1
 fi
 
-# This repo's actions and workflows, as checked out for this action.
-actions=$(cd "$(dirname "$0")/../.." && find actions workflows -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+# The shared Rust CI job actions and every action they reach. Build and test
+# read one set of hashes, so this list is fixed rather than per caller.
+# shellcheck source=/dev/null
+source "$(dirname "$0")/../path-utils/actions-hash.sh"
+actions=$(actions_hash "$(dirname "$0")/../.." job-rust-build job-rust-test job-rust-coverage job-rust-lint crate-select)
 
 declare -A extra
 extra_all=()
