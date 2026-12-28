@@ -177,4 +177,26 @@ if [ $(($(date +%s) - t0)) -ge 5 ]; then
   echo "FAIL: unclosed embed took $(($(date +%s) - t0))s" >&2
   fail=1
 fi
+printf '%s\n' 'pub const D: u8 = 0;' > d/src/lib.rs
+git add -A
+shared_copy=$(mktemp -d)
+cp -R "$(dirname "$script")/../.." "$shared_copy/gh"
+copied="$shared_copy/gh/actions/crate-hashes/hashes.sh"
+copy_run() { WORKFLOW_FILE=.github/workflows/ci.yml bash "$copied"; }
+actions_check() {
+  local name=$1 file=$2 want=$3 before after
+  before=$(copy_run | jq -c .)
+  echo changed >> "$shared_copy/gh/$file"
+  after=$(copy_run | jq -c .)
+  if { [ "$want" = moves ] && [ "$before" != "$after" ]; } || { [ "$want" = keeps ] && [ "$before" = "$after" ]; }; then
+    echo "ok: $name"
+  else
+    echo "FAIL: $name: expected hashes to $want on a $file change" >&2
+    fail=1
+  fi
+}
+actions_check 'an action off the Rust CI path moves nothing' actions/mirror-github/action.yml keeps
+actions_check 'a shared workflow moves nothing' workflows/mirror-sync.yml keeps
+actions_check 'an action the test job reaches moves every crate' actions/cargo-test/action.yml moves
+rm -rf "$shared_copy"
 exit "$fail"
