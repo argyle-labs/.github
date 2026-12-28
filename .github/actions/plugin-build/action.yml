@@ -409,6 +409,23 @@ runs:
     - name: Use latest released orca-plugin-toolkit
       uses: argyle-labs/.github/.github/actions/plugin-toolkit-latest@main
 
+    # sccache hashes rustc's cwd (cargo's workspace root) and OUT_DIR into every
+    # crate's key, so /workspace/<owner>/<repo> made each plugin miss on the
+    # registry crates another plugin already compiled. Inside the ci-rust
+    # container the build runs from one fixed path for every plugin.
+    - name: Fixed build path
+      id: stable
+      if: ${{ steps.host.outputs.prebaked == 'true' && steps.host.outputs.slot != 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir=/ci-plugin/src
+        rm -rf "$dir"
+        mkdir -p "$dir"
+        tar -C "$GITHUB_WORKSPACE" --exclude=./target -cf - . | tar -C "$dir" -xf -
+        echo "CARGO_TARGET_DIR=$dir/target" >> "$GITHUB_ENV"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
     # Skipped on macOS: the build there uses a CARGO_TARGET_DIR outside the
     # workspace that rust-cache does not track.
     - name: Cache cargo (rust-cache)
@@ -416,6 +433,7 @@ runs:
       if: ${{ runner.os != 'macOS' }}
       with:
         key: ${{ inputs.target }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
+        workspaces: ${{ steps.stable.outputs.dir && format('{0} -> target', steps.stable.outputs.dir) || '. -> target' }}
 
     - name: Fetch dependencies
       uses: argyle-labs/.github/.github/actions/cargo-fetch@main
@@ -445,6 +463,7 @@ runs:
     - name: Build release binaries
       if: ${{ steps.host.outputs.slot != 'true' }}
       shell: bash
+      working-directory: ${{ steps.stable.outputs.dir || '.' }}
       env:
         RUSTC_WRAPPER: ''
         USE_SCCACHE: ${{ steps.sccache.outputs.ok }}
