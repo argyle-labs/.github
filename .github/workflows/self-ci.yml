@@ -171,3 +171,5 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/sccache-guard/test.sh
+      - name: rust-setup self-test
+        run: bash .github/actions/rust-setup/test.sh

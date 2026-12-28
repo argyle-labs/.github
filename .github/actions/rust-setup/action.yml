@@ -81,6 +81,15 @@ inputs:
   sccache-secret-key:
     required: false
     default: ""
+  checksum-freshness:
+    description: >
+      'true' makes cargo decide freshness from source content checksums instead of
+      mtimes (-Zchecksum-freshness), so an unchanged crate stays Fresh across
+      checkouts. Cargo is told it is nightly via its channel override; rustc gets
+      RUSTC_BOOTSTRAP only on invocations carrying the checksum flag (see
+      sccache-guard/rustc-wrapper.sh), so build-script feature probes stay stable.
+    required: false
+    default: "false"
   target-cache-profile:
     description: 'Non-empty takes a persistent CARGO_TARGET_DIR slot keyed by repo, toolchain, triple and this label (see cargo-target-cache).'
     required: false
@@ -160,31 +169,17 @@ runs:
       with:
         components: ${{ inputs.components }}
 
-    # sccache caches individual rustc invocations — INCLUDING workspace members,
-    # which rust-cache deliberately skips. That is what makes the giant generated
-    # proxmox crate stop recompiling from scratch each run. Backend is chosen in
-    # the configure step below.
-    # Install sccache directly from its public release tarball — best-effort.
-    # mozilla-actions/sccache-action queries the GitHub *API* to resolve the
-    # release, which needs a token that Gitea's act does not populate in a
-    # composite ("Input required and not supplied: token"), failing the build.
-    # A direct download of a pinned version needs no API and no token; if it
-    # fails for any reason we skip the wrapper rather than break the build.
-    - name: Set up sccache (best-effort, no GitHub API)
-      if: ${{ steps.env.outputs.prebaked != 'true' && runner.os == 'Linux' }}
+    # sccache caches individual rustc invocations, including workspace members
+    # that rust-cache skips. sccache before 0.11 counts clippy-driver's leading
+    # `rustc` argument as a second input and refuses every workspace crate built
+    # under RUSTC_WORKSPACE_WRAPPER, so a prebaked older binary is replaced too.
+    # A direct download of a pinned, checksummed release needs no GitHub API token.
+    - name: Set up sccache
+      if: ${{ runner.os == 'Linux' }}
       shell: bash
-      run: |
-        set -euo pipefail
-        if command -v sccache >/dev/null 2>&1; then echo "sccache already present"; exit 0; fi
-        ver=0.8.2
-        url="https://github.com/mozilla/sccache/releases/download/v${ver}/sccache-v${ver}-x86_64-unknown-linux-musl.tar.gz"
-        if curl -fsSL "$url" -o /tmp/sccache.tgz && tar -xzf /tmp/sccache.tgz -C /tmp; then
-          install -m0755 /tmp/sccache-v${ver}-x86_64-unknown-linux-musl/sccache /usr/local/bin/sccache \
-            2>/dev/null || sudo install -m0755 /tmp/sccache-v${ver}-x86_64-unknown-linux-musl/sccache /usr/local/bin/sccache
-          echo "sccache $(sccache --version 2>/dev/null || echo '?') installed"
-        else
-          echo "::warning::sccache download failed — building without compiler cache"
-        fi
+      env:
+        VER: 0.13.0
+      run: /bin/bash "$GITHUB_ACTION_PATH/install-sccache.sh"
 
     - name: Cache cargo registry + dep builds
       if: ${{ runner.os == 'Linux' && inputs.cache-key != '' }}
@@ -205,6 +200,8 @@ runs:
         WRAP_CC: ${{ inputs.wrap-cc }}
         FAST_LINKER: ${{ inputs.fast-linker }}
         EXTRA_ENV: ${{ inputs.env }}
+        CHECKSUM_FRESHNESS: ${{ inputs.checksum-freshness }}
+        WORKDIR: ${{ inputs.working-directory }}
       run: |
         set -uo pipefail
         err_log="${RUNNER_TEMP:-/tmp}/sccache-error.log"
@@ -266,8 +263,12 @@ runs:
             echo "SCCACHE_BYPASS_SINCE=$(date +%s)"
             if [ "$WRAP_CC" = true ]; then echo "CC=$GITHUB_ACTION_PATH/../sccache-guard/cc-wrapper.sh"; echo "CXX=$GITHUB_ACTION_PATH/../sccache-guard/cxx-wrapper.sh"; fi
           else
-            # Empty overrides a host ~/.cargo/config.toml rustc-wrapper.
-            echo "RUSTC_WRAPPER="
+            if [ "$CHECKSUM_FRESHNESS" = true ]; then
+              echo "RUSTC_WRAPPER=$GITHUB_ACTION_PATH/../sccache-guard/checksum-bootstrap.sh"
+            else
+              # Empty overrides a host ~/.cargo/config.toml rustc-wrapper.
+              echo "RUSTC_WRAPPER="
+            fi
           fi
           if [ "$backend" = s3 ]; then
             echo "SCCACHE_BUCKET=$SCCACHE_BUCKET"
@@ -303,6 +304,11 @@ runs:
           # gcc's collect2 finds mold's `ld` shim here before the system ld.
           if [ "$FAST_LINKER" = true ] && [ "$(uname -s)" = Linux ] && [ -x /usr/libexec/mold/ld ]; then
             echo "COMPILER_PATH=/usr/libexec/mold${COMPILER_PATH:+:$COMPILER_PATH}"
+          fi
+          echo "CARGO_CI_CLIPPY_CONF=$(/bin/bash "$GITHUB_ACTION_PATH/clippy-conf-digest.sh" "$WORKDIR")"
+          if [ "$CHECKSUM_FRESHNESS" = true ]; then
+            echo "CARGO_UNSTABLE_CHECKSUM_FRESHNESS=true"
+            echo "__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS=nightly"
           fi
           if [ -n "$EXTRA_ENV" ]; then printf '%s\n' "$EXTRA_ENV"; fi
         } >> "$GITHUB_ENV"

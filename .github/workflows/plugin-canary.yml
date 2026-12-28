@@ -59,7 +59,7 @@ jobs:
       # auth rewrite is needed. (Fetch via git CLI: CARGO_NET_GIT_FETCH_WITH_CLI.)
 
       - name: Sync orca dep to main tip
-        run: cargo update -p plugin-toolkit || cargo generate-lockfile
+        run: cargo update -p orca-plugin-toolkit
 
       - name: Lint (clippy) against orca main
         run: cargo clippy --all-targets -- -D warnings

@@ -117,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -f .cargo/config.toml
-          cargo update -p plugin-toolkit || cargo generate-lockfile
+          cargo update -p orca-plugin-toolkit
           cargo clippy --all-targets -- -D warnings
           cargo build --release --locked || cargo build --release
           cargo nextest run --no-fail-fast

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/checksum-bootstrap.sh"
 limit=${SCCACHE_WRAP_TIMEOUT:-1800}
 grace=${SCCACHE_WRAP_KILL_GRACE:-5}
 beat=${SCCACHE_WRAP_BEAT:-30}

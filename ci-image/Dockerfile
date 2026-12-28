@@ -70,7 +70,7 @@ RUN set -eux; \
 # sccache (shared Garage S3 compile cache) + cargo-zigbuild + the coverage/test
 # runners CI uses (`cargo llvm-cov nextest`). Prebuilt binaries where available
 # to keep the image build cheap.
-ARG SCCACHE_VERSION=v0.8.2
+ARG SCCACHE_VERSION=v0.13.0
 RUN set -eux; \
     case "${TARGETARCH}" in arm64) arch=aarch64 ;; *) arch=x86_64 ;; esac; \
     curl -fsSL "https://github.com/mozilla/sccache/releases/download/${SCCACHE_VERSION}/sccache-${SCCACHE_VERSION}-${arch}-unknown-linux-musl.tar.gz" \
