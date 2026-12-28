@@ -101,4 +101,17 @@ expect '["e","q"]' "a failure in any binary of a crate fails the crate" JUNIT="$
 head -c 400 "$work/junit.xml" > "$work/truncated.xml"
 expect '[]' "a truncated report records nothing it lacks" JUNIT="$work/truncated.xml" LISTING="$work/list.json" CRATES='["a","e","q"]'
 
+# Real runs list thousands of tests; nothing may pass through argv.
+{
+  echo '{"rust-suites": {"big": {"testcases": {'
+  for i in $(seq 1 20000); do printf '"test_number_%05d_with_a_long_name": {"filter-match": {"status": "matches"}},' "$i"; done
+  echo '"last": {"filter-match": {"status": "matches"}}}}}}'
+} > "$work/biglist.json"
+{
+  echo '<testsuites><testsuite name="big">'
+  for i in $(seq 1 20000); do printf '<testcase name="test_number_%05d_with_a_long_name" classname="big"/>\n' "$i"; done
+  echo '<testcase name="last" classname="big"/></testsuite></testsuites>'
+} > "$work/big.xml"
+expect '["big"]' "handles a large report" JUNIT="$work/big.xml" LISTING="$work/biglist.json" CRATES='["big"]'
+
 exit "$fail"

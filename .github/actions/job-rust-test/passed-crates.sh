@@ -7,16 +7,18 @@
 set -euo pipefail
 
 [ -s "$JUNIT" ] && [ -s "$LISTING" ] || { echo '[]'; exit 0; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
-expected=$(jq -r '
+jq -r '
   ."rust-suites" | to_entries[] | .key as $bin
   | .value.testcases | to_entries[]
   | select(.value."filter-match".status == "matches")
-  | "\($bin)\t\(.key)"' "$LISTING")
+  | "\($bin)\t\(.key)"' "$LISTING" > "$work/expected"
 
 # One "<binary-id>\t<test>\t<pass|fail|skip>" line per <testcase>. nextest
 # escapes text content, so every raw "<" starts a tag.
-results=$(awk '
+awk '
   BEGIN { RS = "<" }
   function attr(s, k,   v) {
     if (!match(s, "[[:space:]]" k "=\"[^\"]*\"")) return ""
@@ -36,9 +38,9 @@ results=$(awk '
   /^(failure|error)[[:space:]>\/]/ { if (open) status = "fail"; next }
   /^skipped[[:space:]>\/]/ { if (open && status == "pass") status = "skip"; next }
   END { emit() }
-' "$JUNIT")
+' "$JUNIT" > "$work/results"
 
-jq -cn --argjson crates "${CRATES:-[]}" --arg expected "$expected" --arg results "$results" '
+jq -cn --argjson crates "${CRATES:-[]}" --rawfile expected "$work/expected" --rawfile results "$work/results" '
   def lines($s): $s | split("\n") | map(select(. != "") | split("\t"));
   def crate: split("::")[0];
   (lines($results) | map({key: "\(.[0])\t\(.[1])", value: .[2]}) | from_entries) as $got
