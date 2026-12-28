@@ -4,6 +4,7 @@ description: >
   (`git ls-files -s` blob ids), the own-file hashes of every workspace crate it
   depends on (normal, dev and build, transitively), and the workspace-wide
   inputs (Cargo.lock, root Cargo.toml, rust-toolchain*, .cargo/config.toml,
+  .config/nextest.toml, clippy.toml, rustfmt.toml (dotted forms too),
   the calling workflow file, the shared Rust CI job actions (job-rust-build,
   job-rust-test, job-rust-coverage, job-rust-lint and every action they
   reach), image tag,
