@@ -212,11 +212,16 @@ runs:
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
-    # A stale report must never stand in for this run's results.
+    # A stale report must never stand in for this run's results: the store
+    # dir moves with CARGO_TARGET_DIR (a persistent slot) and cargo-llvm-cov's
+    # llvm-cov-target, so clear every candidate and stamp the run's start.
     - name: Clear JUnit report
       if: ${{ steps.run.outputs.filter != '' }}
       shell: bash
-      run: rm -f target/nextest/default/junit.xml
+      run: |
+        set -euo pipefail
+        find "${CARGO_TARGET_DIR:-target}" target -path '*/nextest/default/junit.xml' -delete 2>/dev/null || true
+        touch "$RUNNER_TEMP/junit-epoch"
     - name: Test (cargo nextest)
       id: test
       if: ${{ steps.run.outputs.filter != '' }}
@@ -254,14 +259,16 @@ runs:
         args=(--archive-file nextest-archive.tar.zst --workspace-remap . --message-format json)
         [ "$FILTER" = all ] || args+=(-E "$FILTER")
         [ -z "$PARTITION" ] || args+=(--partition "hash:$PARTITION")
-        listing="${RUNNER_TEMP:-/tmp}/nextest-list.json"
+        args+=(--tool-config-file "argyle-ci:$GITHUB_ACTION_PATH/nextest-junit.toml")
+        listing="$RUNNER_TEMP/nextest-list.json"
         passed='[]'
-        if [ ! -s target/nextest/default/junit.xml ]; then
-          echo "::warning title=partial passes::no JUnit report; recording no crate passes"
+        mapfile -t reports < <(find "${CARGO_TARGET_DIR:-target}" target -path '*/nextest/default/junit.xml' -newer "$RUNNER_TEMP/junit-epoch" 2>/dev/null | xargs -r realpath | sort -u)
+        if [ "${#reports[@]}" -ne 1 ]; then
+          echo "::warning title=partial passes::found ${#reports[@]} JUnit reports from this run, not 1; recording no crate passes"
         elif ! LLVM_PROFILE_FILE=/dev/null cargo nextest list "${args[@]}" > "$listing"; then
           echo "::warning title=partial passes::nextest list failed; recording no crate passes"
         else
-          passed=$(JUNIT=target/nextest/default/junit.xml LISTING="$listing" bash "$GITHUB_ACTION_PATH/passed-crates.sh")
+          passed=$(JUNIT="${reports[0]}" LISTING="$listing" bash "$GITHUB_ACTION_PATH/passed-crates.sh")
         fi
         echo "crates=$passed" >> "$GITHUB_OUTPUT"
         echo "Recording passes for $(jq length <<< "$passed") of $(jq length <<< "$CRATES") crate(s) despite failures: $(jq -r 'join(" ")' <<< "$passed")" | tee -a "$GITHUB_STEP_SUMMARY"
