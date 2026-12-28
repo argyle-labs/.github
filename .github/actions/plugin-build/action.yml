@@ -190,7 +190,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        ver=v0.8.2
+        ver=v0.13.0
         if [ "$(uname -s)" = Darwin ]; then
           # The host executor's PATH may not include Homebrew.
           if [ -x /opt/homebrew/bin/sccache ]; then

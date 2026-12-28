@@ -90,6 +90,10 @@ inputs:
     description: 'S3 cache secret key (pass `secrets.SCCACHE_S3_SECRET_KEY`).'
     required: false
     default: ""
+  checksum-freshness:
+    description: "rust-setup `checksum-freshness`: cargo judges freshness by source checksums, so unchanged crates stay Fresh across checkouts. 'false' turns it off."
+    required: false
+    default: "true"
   target-cache-profile:
     description: 'rust-setup `target-cache-profile`: the persistent target dir slot label. Empty uses the job''s own target/.'
     required: false
@@ -211,6 +215,7 @@ runs:
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
         sccache-access-key: ${{ inputs.sccache-access-key }}
         sccache-secret-key: ${{ inputs.sccache-secret-key }}
+        checksum-freshness: ${{ inputs.checksum-freshness }}
         target-cache-profile: ${{ inputs.target-cache-profile }}
         target-cache-budget-gb: ${{ inputs.target-cache-budget-gb }}
         target-cache-gid: ${{ inputs.target-cache-gid }}
