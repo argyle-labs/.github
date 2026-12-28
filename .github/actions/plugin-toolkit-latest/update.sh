@@ -97,7 +97,7 @@ for p in "${crates[@]}"; do
   fi
   src=${found[0]#* }
   case "$src" in
-    "$git_main"*) echo "$p: git dependency on argyle-labs/orca main; building what the manifest declares"; git_deps+=("$p"); continue ;;
+    "$git_main"*) git_deps+=("$p"); continue ;;
   esac
   case "$src" in
     sparse+*) ;;
@@ -121,6 +121,49 @@ for p in "${crates[@]}"; do
     *) echo "$p: $src is not a sparse index; plain cargo update"; plain+=("$p") ;;
   esac
 done
+orca_git_entries() {
+  awk -v src="$git_main" '
+    function flush() { if (n ~ /^orca-/ && index(s, src) == 1) print n, substr(s, length(src) + 1) }
+    /^\[\[package\]\]/ { flush(); n = v = s = ""; next }
+    /^name = /         { gsub(/"/, "", $3); n = $3 }
+    /^source = /       { gsub(/"/, "", $3); s = $3 }
+    END                { flush() }
+  ' Cargo.lock
+}
+main_sha() {
+  local url=$1 out
+  out=$(git ls-remote "$url" refs/heads/main) || { echo "::error title=orca main lookup failed::git ls-remote $url refs/heads/main failed" >&2; return 1; }
+  out=${out%%[[:space:]]*}
+  [[ "$out" =~ ^[0-9a-f]{40}$ ]] || { echo "::error title=orca main lookup failed::$url has no refs/heads/main" >&2; return 1; }
+  echo "$out"
+}
+if [ "${#git_deps[@]}" -gt 0 ]; then
+  while read -r n _; do
+    case " ${git_deps[*]} " in *" $n "*) ;; *) git_deps+=("$n") ;; esac
+  done < <(orca_git_entries)
+  case "${VERSION:-}" in
+    *#*) sha=${VERSION#*#} ;;
+    *)
+      mirror=${ORCA_GIT_URL:-https://github.com/argyle-labs/orca}
+      sha=$(main_sha "$mirror")
+      server=${GITHUB_SERVER_URL:-}
+      upstream=${ORCA_UPSTREAM_GIT_URL-${server:+$server/argyle-labs/orca}}
+      case "$upstream" in ""|https://github.com/*) ;; *)
+        up=$(main_sha "$upstream")
+        [ "$up" = "$sha" ] || { echo "::error title=orca mirror lags::$mirror main is $sha but $upstream main is $up; refusing to build against a stale toolkit. Re-run once the GitHub mirror has synced."; exit 1; }
+        ;;
+      esac
+      ;;
+  esac
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::'$sha' is not a full git sha"; exit 1; }
+  echo "orca main: $sha"
+  for p in "${git_deps[@]}"; do
+    orca_git_entries | grep -qxF -- "$p $sha" && continue
+    retry cargo update -p "$p" --precise "$sha"
+  done
+  stale=$(orca_git_entries | awk -v want="$sha" '$2 != want { print $1 "#" $2 }' | paste -sd, -)
+  [ -z "$stale" ] || { echo "::error title=orca crates not at orca main $sha::$stale"; exit 1; }
+fi
 for pv in ${pins[@]+"${pins[@]}"}; do
   retry cargo update -p "${pv%@*}" --precise "${pv#*@}"
 done
@@ -143,10 +186,12 @@ if [ -n "${VERSION:-}" ] && [ "${#git_deps[@]}" -eq 0 ]; then
 fi
 
 versions=()
-for p in "${crates[@]}"; do
+for p in "${crates[@]}" ${git_deps[@]+"${git_deps[@]}"}; do
+  case " ${versions[*]-} " in *" $p@"*) continue ;; esac
   e=$(entries "$p")
   case "$e" in ""|*" -") continue ;; esac
   v=${e%% *}
+  case "${e#* }" in "$git_main"*) v="$v#${e##*#}" ;; esac
   echo "$p $v"
   versions+=("$p@$v")
 done
