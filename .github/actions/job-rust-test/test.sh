@@ -104,4 +104,14 @@ expect '["e","q"]' "a rerun failure fails the crate" JUNIT="$work/rerun.xml" LIS
 head -c 400 "$work/junit.xml" > "$work/truncated.xml"
 expect '[]' "a truncated report records nothing it lacks" JUNIT="$work/truncated.xml" LISTING="$work/list.json" CRATES='["a","e","q"]'
 
+# Over 1 MiB of test names exceeds both ARG_MAX and MAX_ARG_STRLEN.
+big=$(printf 'long_test_name_padding_padding_padding_%06d\n' $(seq 1 30000))
+awk 'BEGIN { printf "{\"rust-suites\": {\"big\": {\"testcases\": {" }
+  { printf "%s\"%s\": {\"filter-match\": {\"status\": \"matches\"}}", (NR > 1 ? "," : ""), $0 }
+  END { print "}}}}" }' <<< "$big" > "$work/big.json"
+awk 'BEGIN { print "<testsuites><testsuite name=\"big\">" }
+  { printf "<testcase name=\"%s\" classname=\"big\"/>\n", $0 }
+  END { print "</testsuite></testsuites>" }' <<< "$big" > "$work/big.xml"
+expect '["big"]' "a report larger than the argument limit is handled" JUNIT="$work/big.xml" LISTING="$work/big.json" CRATES='["big"]'
+
 exit "$fail"

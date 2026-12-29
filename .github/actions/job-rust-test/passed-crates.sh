@@ -38,10 +38,15 @@ results=$(awk '
   END { emit() }
 ' "$JUNIT")
 
-jq -cn --argjson crates "${CRATES:-[]}" --arg expected "$expected" --arg results "$results" '
+# Data goes through files and the environment: on a failed run it exceeds
+# the per-argument limit.
+CRATES=${CRATES:-[]} jq -cn \
+  --rawfile expected <(printf '%s' "$expected") \
+  --rawfile results <(printf '%s' "$results") '
   def lines($s): $s | split("\n") | map(select(. != "") | split("\t"));
   def crate: split("::")[0];
-  (lines($results) | map({key: "\(.[0])\t\(.[1])", value: .[2]}) | from_entries) as $got
+  (env.CRATES | fromjson) as $crates
+  | (lines($results) | map({key: "\(.[0])\t\(.[1])", value: .[2]}) | from_entries) as $got
   | (lines($results) | map(select(.[2] == "fail") | .[0] | crate) | unique) as $failed
   | (lines($expected) | group_by(.[0] | crate)
       | map({key: (.[0][0] | crate), value: map("\(.[0])\t\(.[1])")}) | from_entries) as $want
