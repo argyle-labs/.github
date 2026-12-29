@@ -226,3 +226,13 @@ runs:
         CHANNEL_TAG: ${{ steps.r.outputs.channel-tag }}
         LOGIN_OUTCOME: ${{ steps.ghcr-login.outcome }}
       run: "$GITHUB_ACTION_PATH/mirror-image.sh"
+
+    - name: Return an empty release to draft
+      if: ${{ failure() }}
+      shell: bash
+      env:
+        GITEA_TOKEN: ${{ inputs.release-token || github.token }}
+        API_URL: ${{ github.api_url }}
+        REPO: ${{ github.repository }}
+        TAG: ${{ steps.rel.outputs.tag || inputs.tag || env.TAG }}
+      run: "$GITHUB_ACTION_PATH/unpublish-empty.sh"

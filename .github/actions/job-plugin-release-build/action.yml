@@ -31,6 +31,10 @@ inputs:
     description: Absolute binary size budget (MiB) for plugin-size-check; over it fails.
     required: false
     default: "20"
+  release-token:
+    description: 'Pass `secrets.ORCA_RELEASE_TOKEN`; returns a 0-asset published release to draft when this build fails. Empty = github.token.'
+    required: false
+    default: ""
   orca-fetch-token:
     description: 'Empty = env.ORCA_FETCH_TOKEN.'
     required: false
@@ -108,3 +112,13 @@ runs:
         profile-lto: ${{ inputs.profile-lto }}
         profile-codegen-units: ${{ inputs.profile-codegen-units }}
         profile-opt-level: ${{ inputs.profile-opt-level }}
+
+    - name: Return an empty release to draft
+      if: ${{ failure() }}
+      shell: bash
+      env:
+        GITEA_TOKEN: ${{ inputs.release-token || github.token }}
+        API_URL: ${{ github.api_url }}
+        REPO: ${{ github.repository }}
+        TAG: ${{ steps.rel.outputs.tag || inputs.tag || env.TAG }}
+      run: "$GITHUB_ACTION_PATH/../job-plugin-release-publish/unpublish-empty.sh"
