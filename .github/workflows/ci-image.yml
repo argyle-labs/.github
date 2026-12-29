@@ -97,8 +97,6 @@ jobs:
         include:
           - platform: linux/amd64
             runs-on: ubuntu-latest
-          - platform: linux/arm64
-            runs-on: linux-arm64-docker
     runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
