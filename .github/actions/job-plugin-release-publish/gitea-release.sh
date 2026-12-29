@@ -61,3 +61,5 @@ for f in dist/*; do
 done
 set -- dist/*
 echo "published $tag with $# files → ${server}/$repo/releases/tag/$tag"
+count=$(curl -fsS -H "$hdr_auth" -H "$accept" "$api/repos/$repo/releases/$rid" | jq '.assets | length')
+[ "$count" -gt 0 ] || { echo "::error::release $tag has 0 assets after upload"; exit 1; }
