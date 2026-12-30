@@ -2,7 +2,8 @@ name: Plugin release job — publish
 description: >
   The whole plugin `publish` job: checks the build results, gathers every
   `plugin-<target>` artifact into dist/ (<bin>-<tag>-<target> + .sha256 only),
-  minisign-signs each binary, promotes the :tree-<sha> image when image-name is
+  minisign-signs each binary, writes and signs plugin.json
+  (name/version/abi/minOrca) and attaches minisign.pub, promotes the :tree-<sha> image when image-name is
   set, uploads all assets to the tag's existing Gitea release (or creates it
   when `create` is "true"), writes the release Size section and
   size-history.json asset (rebuilt from the newest lower release's copy;
@@ -41,6 +42,10 @@ inputs:
     default: ""
   orca-source:
     description: plugin-toolkit Cargo.lock source. Empty = read from Cargo.lock.
+    required: false
+    default: ""
+  min-orca:
+    description: minOrca written to plugin.json. Empty = the resolved orca-plugin-abi version (the orca release at the toolkit's git rev).
     required: false
     default: ""
   build-results:
@@ -130,6 +135,15 @@ runs:
         TAG: ${{ steps.rel.outputs.tag }}
         TARGETS: ${{ inputs.targets }}
       run: "$GITHUB_ACTION_PATH/collect.sh"
+
+    - name: Write plugin manifest
+      shell: bash
+      env:
+        TAG: ${{ steps.rel.outputs.tag }}
+        VERSION: ${{ steps.r.outputs.version }}
+        MIN_ORCA: ${{ inputs.min-orca }}
+        PLUGIN_SIGNING_PUBKEY: RWTVrqFS7EuVqssBkmxckIHagYOZcLz4beDvFcAxtiDSqqVvl3fjobl4
+      run: "$GITHUB_ACTION_PATH/manifest.sh"
 
     - name: Sign release assets (minisign)
       shell: bash
