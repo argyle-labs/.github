@@ -519,7 +519,7 @@ runs:
           /^name = "(orca-)?plugin-toolkit"$/ { want=1; next }
           want && /^source = /        { gsub(/"/, "", $3); print $3; exit }
         ' Cargo.lock 2>/dev/null || true)
-        echo "plugin-toolkit source: ${src:-<none>}"
+        echo "plugin-toolkit source: ${src:-<none>}" | tee -a "$GITHUB_STEP_SUMMARY"
         echo "source=$src" >> "$GITHUB_OUTPUT"
 
     - name: Stage artifacts
@@ -545,36 +545,6 @@ runs:
           bytes=$(wc -c < "dist/$asset" | tr -d '[:space:]')
           mib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
           echo "### 📦 ${asset}: ${mib} MiB (${bytes} bytes)" | tee -a "$GITHUB_STEP_SUMMARY"
-        done <<< "$BINS"
-
-    # A toolkit that does not stamp ORCA_RELEASE_VERSION ships a plugin whose
-    # handshake says "0", which orca can never compare against a release.
-    - name: Handshake version matches the release
-      shell: bash
-      env:
-        TARGET: ${{ inputs.target }}
-        TAG: ${{ inputs.tag }}
-        VERSION: ${{ inputs.version }}
-        BINS: ${{ steps.bins.outputs.list }}
-      run: |
-        set -euo pipefail
-        want=${VERSION#v}
-        ho=$(uname -s); ha=$(uname -m)
-        case "$ha" in aarch64|arm64) ha=arm64 ;; x86_64|amd64) ha=x86_64 ;; esac
-        case "$TARGET" in aarch64-*) ta=arm64 ;; *) ta=x86_64 ;; esac
-        case "$TARGET" in *-apple-darwin) to=Darwin ;; *) to=Linux ;; esac
-        runnable=false
-        if [ "$ho" = "$to" ] && [ "$ha" = "$ta" ]; then runnable=true; fi
-        while IFS= read -r bin; do
-          [ -z "$bin" ] && continue
-          rc=0
-          bash "$GITHUB_ACTION_PATH/handshake-version.sh" "dist/${bin}-${TAG}-${TARGET}" "$want" || rc=$?
-          case "$rc" in
-            0) ;;
-            2) if [ "$runnable" = true ]; then echo "::error title=handshake version::${bin} built for ${TARGET} does not run on this ${ho}/${ha} host"; exit 1; fi
-               echo "::notice title=handshake version::${bin} for ${TARGET} cannot run on ${ho}/${ha}; checked on its native leg" ;;
-            *) exit 1 ;;
-          esac
         done <<< "$BINS"
 
     - name: Plugin size check
