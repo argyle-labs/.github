@@ -18,7 +18,7 @@ for f in dist/*; do
   case "$f" in *.sha256|*.minisig|*/minisign.pub) continue ;; esac
   name=$(basename "$f")
   plugin=${name%-"${TAG}"-*}
-  [ "$name" = plugin.json ] && plugin=$(jq -r .name "$f")
+  case "$name" in plugin-*.json) plugin=$(jq -r .name "$f") ;; esac
   sha=$(sha256sum "$f" | cut -d' ' -f1)
   "$minisign" -S -s "$key" -m "$f" -x "$f.minisig" \
     -t "plugin=${plugin} version=${VERSION} sha256=${sha}" </dev/null
@@ -26,7 +26,9 @@ for f in dist/*; do
     || { echo "::error::$name signature does not verify against the published key"; exit 1; }
   echo "signed $name"
 done
-[ -f dist/plugin.json.minisig ] || { echo "::error::plugin.json was not signed"; exit 1; }
+while read -r id; do
+  [ -f "dist/plugin-${id}.json.minisig" ] || { echo "::error::plugin-${id}.json was not signed"; exit 1; }
+done < "$RUNNER_TEMP/plugin-ids"
 for f in dist/*; do
   case "$f" in *.sha256|*.minisig|*/minisign.pub) ;; *) [ -f "$f.minisig" ] || { echo "::error::missing signature for $f"; exit 1; } ;; esac
 done
