@@ -2,8 +2,8 @@ name: Plugin release job — publish
 description: >
   The whole plugin `publish` job: checks the build results, gathers every
   `plugin-<target>` artifact into dist/ (<bin>-<tag>-<target> + .sha256 only),
-  minisign-signs each binary, writes and signs plugin.json
-  (name/version/abi/minOrca) and attaches minisign.pub, promotes the :tree-<sha> image when image-name is
+  minisign-signs each binary, writes and signs one plugin-<name>.json
+  (name/version/abi/minOrca) per plugin id in dist/ and attaches minisign.pub, promotes the :tree-<sha> image when image-name is
   set, uploads all assets to the tag's existing Gitea release (or creates it
   when `create` is "true"), writes the release Size section and
   size-history.json asset (rebuilt from the newest lower release's copy;
@@ -45,7 +45,7 @@ inputs:
     required: false
     default: ""
   min-orca:
-    description: minOrca written to plugin.json. Empty = the resolved orca-plugin-abi version (the orca release at the toolkit's git rev).
+    description: minOrca written to every plugin-<name>.json. Empty = the resolved orca-plugin-abi version (the orca release at the toolkit's git rev).
     required: false
     default: ""
   build-results:

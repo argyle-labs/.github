@@ -7,7 +7,6 @@ for f in dist/*-"${TAG}"-*; do
 done
 [ ${#bins[@]} -gt 0 ] || { echo "::error::no plugin binaries to derive the plugin id from"; exit 1; }
 names=$(for f in "${bins[@]}"; do n=$(basename "$f"); echo "${n%-"${TAG}"-*}"; done | sort -u)
-[ "$(wc -l <<< "$names")" -eq 1 ] || { echo "::error::binaries disagree on plugin id: $names"; exit 1; }
 abi_pkg=$(awk '
   /^\[\[package\]\]/           { want=0; next }
   /^name = "orca-plugin-abi"$/ { want=1; next }
@@ -24,8 +23,13 @@ rel_version="${VERSION#v}"
 semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
 [[ "$rel_version" =~ $semver ]] || { echo "::error::release version $rel_version is not semver"; exit 1; }
 [[ "$min_orca" =~ $semver ]] || { echo "::error::minOrca $min_orca is not semver"; exit 1; }
-jq -n --arg name "$names" --arg version "$rel_version" --argjson abi "$abi" --arg minOrca "$min_orca" \
-  '{name:$name, version:$version, abi:$abi, minOrca:$minOrca}' > dist/plugin.json
+while read -r name; do
+  [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::invalid plugin id '$name'"; exit 1; }
+  jq -n --arg name "$name" --arg version "$rel_version" --argjson abi "$abi" --arg minOrca "$min_orca" \
+    '{name:$name, version:$version, abi:$abi, minOrca:$minOrca}' > "dist/plugin-${name}.json"
+  [ -s "dist/plugin-${name}.json" ] || { echo "::error::plugin-${name}.json was not written"; exit 1; }
+  cat "dist/plugin-${name}.json"
+done <<< "$names"
 [ -n "$PLUGIN_SIGNING_PUBKEY" ] || { echo "::error::no public key to publish"; exit 1; }
 printf 'untrusted comment: minisign public key\n%s\n' "$PLUGIN_SIGNING_PUBKEY" > dist/minisign.pub
-cat dist/plugin.json
+printf '%s\n' "$names" > "$RUNNER_TEMP/plugin-ids"
