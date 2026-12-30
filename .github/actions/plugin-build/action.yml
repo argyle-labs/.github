@@ -338,7 +338,7 @@ runs:
           if [ "$backend" = s3 ]; then
             echo "SCCACHE_BUCKET=$SCCACHE_BUCKET"
             echo "SCCACHE_ENDPOINT=$SCCACHE_ENDPOINT"
-            echo "SCCACHE_S3_USE_SSL=false"
+            echo "SCCACHE_S3_USE_SSL=$(case "$SCCACHE_ENDPOINT" in https://*) echo true ;; *) echo false ;; esac)"
             echo "SCCACHE_REGION=$SCCACHE_REGION"
             echo "AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID"
             echo "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY"
@@ -353,7 +353,7 @@ runs:
         # The slot build starts its own server on a per-slot port and falls back
         # to an uncached build itself.
         if [ "$SLOT" = true ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-        if [ "$backend" = s3 ]; then export SCCACHE_S3_USE_SSL=false; fi
+        if [ "$backend" = s3 ]; then export SCCACHE_S3_USE_SSL="$(case "$SCCACHE_ENDPOINT" in https://*) echo true ;; *) echo false ;; esac)"; fi
         export SCCACHE_IDLE_TIMEOUT=0 \
           SCCACHE_IGNORE_SERVER_IO_ERROR=1 SCCACHE_ERROR_LOG="${RUNNER_TEMP:-/tmp}/sccache-error.log"
         # macOS has no coreutils `timeout` unless Homebrew's gtimeout is present.

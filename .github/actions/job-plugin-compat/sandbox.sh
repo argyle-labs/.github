@@ -23,7 +23,7 @@ seed_cargo_home() {
 cache_sandbox() {
   if [ -n "${SCCACHE_ENDPOINT:-}" ] && [ -n "${SCCACHE_KEY:-}" ]; then
     set -- RUSTC_WRAPPER=/usr/local/bin/sccache SCCACHE_BUCKET=sccache-plugin-compat SCCACHE_ENDPOINT="$SCCACHE_ENDPOINT" \
-      SCCACHE_S3_USE_SSL=false SCCACHE_REGION="${SCCACHE_REGION:-garage}" SCCACHE_SERVER_PORT=4227 \
+      SCCACHE_S3_USE_SSL="$(case "$SCCACHE_ENDPOINT" in https://*) echo true ;; *) echo false ;; esac)" SCCACHE_REGION="${SCCACHE_REGION:-garage}" SCCACHE_SERVER_PORT=4227 \
       SCCACHE_IDLE_TIMEOUT=0 SCCACHE_IGNORE_SERVER_IO_ERROR=1 SCCACHE_ERROR_LOG="$PLUG_HOME/tmp/sccache-error.log" \
       AWS_ACCESS_KEY_ID="$SCCACHE_KEY" AWS_SECRET_ACCESS_KEY="${SCCACHE_SECRET:-}" "$@"
   fi
