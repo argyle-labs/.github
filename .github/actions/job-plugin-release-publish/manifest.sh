@@ -20,11 +20,11 @@ abi=$(( (BASH_REMATCH[1] << 16) | BASH_REMATCH[2] ))
 # orca-plugin-abi is versioned with the orca workspace, so its resolved version is the orca release at the toolkit's git rev.
 min_orca="${MIN_ORCA:-$abi_pkg}"
 min_orca="${min_orca#v}"
-version="${VERSION#v}"
+rel_version="${VERSION#v}"
 semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
-[[ "$version" =~ $semver ]] || { echo "::error::release version $version is not semver"; exit 1; }
+[[ "$rel_version" =~ $semver ]] || { echo "::error::release version $rel_version is not semver"; exit 1; }
 [[ "$min_orca" =~ $semver ]] || { echo "::error::minOrca $min_orca is not semver"; exit 1; }
-jq -n --arg name "$names" --arg version "$version" --argjson abi "$abi" --arg minOrca "$min_orca" \
+jq -n --arg name "$names" --arg version "$rel_version" --argjson abi "$abi" --arg minOrca "$min_orca" \
   '{name:$name, version:$version, abi:$abi, minOrca:$minOrca}' > dist/plugin.json
 [ -n "$PLUGIN_SIGNING_PUBKEY" ] || { echo "::error::no public key to publish"; exit 1; }
 printf 'untrusted comment: minisign public key\n%s\n' "$PLUGIN_SIGNING_PUBKEY" > dist/minisign.pub
