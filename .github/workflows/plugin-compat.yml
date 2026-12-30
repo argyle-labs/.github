@@ -256,6 +256,13 @@ jobs:
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
           persist-credentials: false
 
+      # sandbox.sh forwards the CARGO_TARGET_*_{LINKER,RUSTFLAGS} this exports.
+      - name: Configure fast linker
+        env:
+          BASH_ENV: ""
+          PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: INSTALL=true /bin/bash --noprofile --norc .ci/.github/actions/fast-linker/fast-linker.sh >> "$GITHUB_ENV"
+
       - name: Checkout ${{ matrix.leg.repo }}@${{ matrix.leg.ref }}
         if: ${{ matrix.leg.fixture == '' }}
         uses: actions/checkout@v4

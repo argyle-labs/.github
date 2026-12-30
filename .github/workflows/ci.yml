@@ -66,6 +66,7 @@ jobs:
       - name: Rust setup (toolchain + caching + orca dep auth)
         uses: argyle-labs/.github/.github/actions/rust-setup@main
         with:
+          fast-linker: 'false'
           cache-key: ${{ matrix.target }}
           orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
 

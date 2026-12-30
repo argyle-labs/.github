@@ -39,6 +39,11 @@ is 'concurrent second job takes the second slot' "$b" "$base/s1"
 is 'third concurrent job gets no slot' "$(job c)" ''
 is 'another profile has its own slots' "$(job d release)" "$root/target/org_app/1.0.0-x86_64-unknown-linux-gnu-release/s0"
 
+linked=$(CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS='-C link-arg=-fuse-ld=mold' job h)
+case "$linked" in "$base"-*/s0) echo "ok: rustflags get their own slots" ;; *) echo "FAIL: rustflags get their own slots: got '$linked'" >&2; fail=1 ;; esac
+is 'debuginfo gets its own slots' "$([ "$(CARGO_PROFILE_DEV_DEBUG=0 job i)" != "$linked" ] && echo yes)" yes
+rm -rf "$work/hold.h" "$work/hold.i"
+
 rm -rf "$work/hold.a"
 sleep 3
 is 'a finished job frees its slot' "$(job e)" "$base/s0"

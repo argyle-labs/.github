@@ -36,9 +36,9 @@ inputs:
     required: false
     default: ""
   debuginfo:
-    description: 'CARGO_PROFILE_{DEV,TEST}_DEBUG. Empty keeps the profile default.'
+    description: 'CARGO_PROFILE_{DEV,TEST}_DEBUG. Line tables keep coverage spans mapped to source; empty keeps the profile default.'
     required: false
-    default: "0"
+    default: "line-tables-only"
   drop-cargo-config:
     description: 'rust-setup `drop-cargo-config`.'
     required: false
