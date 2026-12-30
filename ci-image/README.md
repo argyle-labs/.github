@@ -9,7 +9,7 @@ via `container:`. Epic: [.github#53](https://gitea.scottkey.me/argyle-labs/.gith
 - Rust **1.95.0** (tracks `orca/rust-toolchain.toml`) + `clippy`, `rustfmt`, `llvm-tools-preview`
 - Linux targets: `x86_64`/`aarch64` × `gnu`/`musl`
 - `zig` + `cargo-zigbuild` (cross), `sccache`, `cargo-nextest`, `cargo-llvm-cov`, `cargo-hack`, `cargo-hakari`
-- `jq`, `zstd`, `libssl-dev`, `mold` (CI links with it via `rust-setup`'s `fast-linker`)
+- `jq`, `zstd`, `libssl-dev`, `mold` + `clang` (CI links with them via `rust-setup`'s `fast-linker`)
 - A warm `CARGO_HOME`: `cargo fetch` of `warm/Cargo.lock` (every plugin-facing
   `plugin-toolkit` dependency), pinned at image build time to the required
   `--build-arg TOOLKIT_VERSION=<ver>` and `TOOLKIT_BUILD_VERSION=<ver>`. The

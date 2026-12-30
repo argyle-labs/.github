@@ -26,14 +26,14 @@ RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl git jq perl xz-utils zstd musl-tools pkg-config sudo \
-        libssl-dev mold; \
+        libssl-dev mold clang; \
     rm -rf /var/lib/apt/lists/*
 # libssl-dev + mold serve the CI compile-speed path:
 #   - libssl-dev is required to build the x86_64-unknown-linux-gnu release,
 #     which links the system libcrypto. Vendored openssl-src is used only for
 #     the musl target.
-#   - mold is the fast linker (was best-effort apt at job time); baking it in
-#     makes it guaranteed and removes a per-job install.
+#   - mold is the fast linker, driven by clang (-fuse-ld=mold); baking both in
+#     makes them guaranteed and removes a per-job install.
 
 # Node.js — required by the CI job runner, NOT by the build. Gitea/act runs
 # JavaScript actions (actions/checkout@v4, upload-artifact, etc.) by exec'ing

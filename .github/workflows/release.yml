@@ -224,6 +224,7 @@ jobs:
         if: steps.sel.outputs.skip != 'true'
         uses: ./.ci/.github/actions/rust-setup
         with:
+          fast-linker: 'false'
           cache-key: release-${{ steps.sel.outputs.target }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
           orca-fetch-token: ${{ secrets.ORCA_FETCH_TOKEN }}
           sccache-endpoint: ${{ vars.SCCACHE_ENDPOINT }}

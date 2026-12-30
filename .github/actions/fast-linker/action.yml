@@ -1,0 +1,13 @@
+name: Fast linker
+description: >
+  Links the Linux gnu host target with clang + mold (lld when mold is missing),
+  installing them if needed, and logs which linker is in use. macOS keeps the
+  platform linker (ld-prime). rust-setup runs this for every job with
+  `fast-linker: 'true'`; workflows without rust-setup use this action.
+
+runs:
+  using: composite
+  steps:
+    - name: Configure fast linker
+      shell: bash
+      run: INSTALL=true /bin/bash "$GITHUB_ACTION_PATH/fast-linker.sh" >> "$GITHUB_ENV"

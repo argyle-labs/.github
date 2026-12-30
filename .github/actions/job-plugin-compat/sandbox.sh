@@ -31,9 +31,14 @@ cache_sandbox() {
 }
 
 # Plugin code runs with only these variables: no secrets, no GITHUB_*, no
-# RUNNER_TEMP. Leading KEY=VALUE arguments are added to them.
+# RUNNER_TEMP. The caller's fast-linker vars and leading KEY=VALUE arguments
+# are added to them.
 sandbox() {
+  local v
   local -a extra=()
+  for v in $(compgen -e); do
+    case "$v" in CARGO_TARGET_*_LINKER | CARGO_TARGET_*_RUSTFLAGS) extra+=("$v=${!v}") ;; esac
+  done
   while [ "$#" -gt 0 ] && [[ "$1" =~ ^[A-Z_][A-Z0-9_]*= ]]; do extra+=("$1"); shift; done
   /usr/bin/setpriv --reuid="$PLUG" --regid="$PLUG" --init-groups --no-new-privs \
     --inh-caps=-all --bounding-set=-all \

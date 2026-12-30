@@ -89,7 +89,13 @@ prune() {
 toolchain=$(rustc -V | awk '{print $2}')
 triple=${TRIPLE:-$(rustc -vV | sed -n 's/^host: //p')}
 scope=$(slug "$REPO")
-key=$(slug "$toolchain-$triple-$PROFILE")
+tvar=$(printf '%s' "$triple" | tr 'a-z-' 'A-Z_')
+lvar="CARGO_TARGET_${tvar}_LINKER" rvar="CARGO_TARGET_${tvar}_RUSTFLAGS"
+# Linker, rustflags and debuginfo get their own slot so flipping one never reuses artifacts built under another.
+flags="${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}${!lvar:-}${!rvar:-}${CARGO_PROFILE_DEV_DEBUG:-}${CARGO_PROFILE_TEST_DEBUG:-}"
+[ -z "$flags" ] || flags=-$(printf '%s\n' "${RUSTFLAGS:-}" "${CARGO_ENCODED_RUSTFLAGS:-}" "${!lvar:-}" "${!rvar:-}" \
+  "${CARGO_PROFILE_DEV_DEBUG:-}" "${CARGO_PROFILE_TEST_DEBUG:-}" | cksum | awk '{print $1}')
+key=$(slug "$toolchain-$triple-$PROFILE$flags")
 base="$root/target/$scope/$key"
 
 if [ "${1:-}" = __prune ]; then

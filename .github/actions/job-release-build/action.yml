@@ -102,6 +102,7 @@ runs:
     - name: Set up Rust (toolchain, sccache)
       uses: argyle-labs/.github/.github/actions/rust-setup@main
       with:
+        fast-linker: 'false'
         cache-key: release-${{ inputs.target }}${{ steps.relprof.outputs.key && format('-{0}', steps.relprof.outputs.key) || '' }}
         orca-fetch-token: ${{ inputs.orca-fetch-token }}
         sccache-endpoint: ${{ inputs.sccache-endpoint }}
