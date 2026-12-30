@@ -15,9 +15,10 @@ chmod 600 "$key"
 printf '%s\n' "$PLUGIN_SIGNING_KEY" > "$key"
 shopt -s nullglob
 for f in dist/*; do
-  case "$f" in *.sha256|*.minisig) continue ;; esac
+  case "$f" in *.sha256|*.minisig|*/minisign.pub) continue ;; esac
   name=$(basename "$f")
   plugin=${name%-"${TAG}"-*}
+  [ "$name" = plugin.json ] && plugin=$(jq -r .name "$f")
   sha=$(sha256sum "$f" | cut -d' ' -f1)
   "$minisign" -S -s "$key" -m "$f" -x "$f.minisig" \
     -t "plugin=${plugin} version=${VERSION} sha256=${sha}" </dev/null
@@ -25,6 +26,7 @@ for f in dist/*; do
     || { echo "::error::$name signature does not verify against the published key"; exit 1; }
   echo "signed $name"
 done
+[ -f dist/plugin.json.minisig ] || { echo "::error::plugin.json was not signed"; exit 1; }
 for f in dist/*; do
-  case "$f" in *.sha256|*.minisig) ;; *) [ -f "$f.minisig" ] || { echo "::error::missing signature for $f"; exit 1; } ;; esac
+  case "$f" in *.sha256|*.minisig|*/minisign.pub) ;; *) [ -f "$f.minisig" ] || { echo "::error::missing signature for $f"; exit 1; } ;; esac
 done
