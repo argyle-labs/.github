@@ -53,6 +53,16 @@ check() {
 }
 check a shared/x.rs
 before=$(run)
+echo '// one-crate change' >> a/src/lib.rs
+git add -A
+changed=$(jq -rn --argjson b "$before" --argjson a "$(run)" '[$a | keys[] | select($a[.] != $b[.])] | join(" ")')
+if [ "$changed" = "a c" ]; then
+  echo "ok: a one-crate change selects it and its dependents"
+else
+  echo "FAIL: a one-crate change selected '$changed', want 'a c'" >&2
+  fail=1
+fi
+before=$(run)
 echo 'jobs: {}' >> .github/workflows/ci.yml
 git add -A
 if [ "$before" = "$(run)" ]; then
@@ -223,10 +233,8 @@ actions_check() {
   fi
 }
 actions_check 'an action off the Rust CI path moves nothing' actions/mirror-github/action.yml keeps
-actions_check 'a shared workflow moves nothing' workflows/mirror-sync.yml keeps
-actions_check 'an action the test job reaches moves every crate' actions/cargo-test/action.yml moves
-actions_check 'a script reached through dirname-of-script/.. moves every crate' actions/path-utils/normpath.sh moves
-actions_check 'a script reached through a here-dir/.. path moves every crate' actions/crate-latest/latest.sh moves
+actions_check 'an action the test job reaches moves nothing' actions/cargo-test/action.yml keeps
+actions_check 'a job action moves nothing' actions/job-rust-build/action.yml keeps
 rm -rf "$shared_copy"
 
 git commit -qm fixture

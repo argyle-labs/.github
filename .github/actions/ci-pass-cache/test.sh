@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-here="$(cd "$(dirname "$0")" && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+cp -R "$(dirname "$0")/../.." "$work/gh"
+here=$work/gh/actions/ci-pass-cache
 mkdir -p "$work/bin" "$work/repo/.github/workflows"
 cat > "$work/bin/curl" <<'T'
 #!/usr/bin/env bash
@@ -130,6 +131,17 @@ edit 'the workflow name' 's/^name: CI/name: Continuous/m' ''
 edit 'the on section' 's/^on: push/on: [push, pull_request]/m' "$all"
 edit 'the permissions section' 's/contents: read/contents: write/' "$all"
 edit 'a workflow-wide env change' 's/^on: (.*)\n/on: \1\nenv:\n  RUSTFLAGS: -Dwarnings\n/m' "$all"
+action() {
+  local before
+  before=$(keys)
+  echo "# changed" >> "$work/gh/actions/$2"
+  moved "$1" "$3" "$before" "$(keys)"
+}
+action 'a job action README' job-rust-test/README.md ''
+action 'a job action test.sh' job-rust-test/test.sh ''
+action 'the test job action' job-rust-test/action.yml 'test-nocov:a test-nocov:b '
+action 'the build job action' job-rust-build/action.yml 'build-nocov:a build-nocov:b test-nocov:a test-nocov:b '
+action 'an unrelated action' deps-image/action.yml ''
 before=$(keys)
 hashes='{"a":"aa2","b":"bbb"}'
 moved 'a crate source change' 'build-nocov:a lint-enforce:a test-nocov:a ' "$before" "$(keys)"
