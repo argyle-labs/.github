@@ -35,3 +35,7 @@ manifest_inputs() {
     printf '%s\t%s\n' "$meta" "$path"
   done
 }
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  "$@"
+fi

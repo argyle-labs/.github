@@ -3,8 +3,9 @@ description: >
   Write a release version into the workspace Cargo.toml: the first
   `version = "..."` line plus every internal path-dep `=<old>` pin, then
   refresh the member entries of Cargo.lock, failing if any non-member entry
-  moves, and export ORCA_BUILD_KIND=release. Already at the version, the
-  manifests are left untouched. Crate hashing ignores version fields, so the
+  moves, and export ORCA_BUILD_KIND=release, or ORCA_RELEASE_VERSION for a
+  source that still reads it (a tag cut before workspace versions). Already
+  at the version, the manifests are left untouched. Crate hashing ignores version fields, so the
   write keeps every cached build and test result.
 
 inputs:
@@ -27,7 +28,11 @@ runs:
       run: |
         set -euo pipefail
         old="$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/' || true)"
-        echo "ORCA_BUILD_KIND=release" >> "$GITHUB_ENV"
+        if git grep -q ORCA_RELEASE_VERSION -- '*.rs'; then
+          echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
+        else
+          echo "ORCA_BUILD_KIND=release" >> "$GITHUB_ENV"
+        fi
         [ "$old" != "$REL_VERSION" ] || { echo "workspace version already $REL_VERSION"; exit 0; }
         # Replace the first workspace `version = "..."` — don't match the old
         # value (avoids escaping pre-release strings). Portable sed (Linux CI).
