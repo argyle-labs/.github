@@ -142,8 +142,7 @@ while IFS= read -r file; do
         dir_arg=true
         base=$cdir
       fi
-      # shellcheck disable=SC2016 # literal variable names
-      for v in '${CARGO_MANIFEST_DIR}' '$CARGO_MANIFEST_DIR'; do
+      for v in "\${CARGO_MANIFEST_DIR}" "\$CARGO_MANIFEST_DIR"; do
         if [[ "$path" == "$v"* ]]; then
           path=.${path#"$v"}
           base=$cdir
