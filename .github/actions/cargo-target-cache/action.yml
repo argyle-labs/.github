@@ -1,10 +1,15 @@
 name: cargo target cache
 description: >
   Persistent CARGO_TARGET_DIR in orca disk guard's ci-cache slot layout,
-  <root>/target/<owner_repo>/<toolchain>-<triple>-<profile>-lock<Cargo.lock cksum>/s<k>.
+  <root>/target/<owner_repo>/<toolchain>-<triple>-<profile>-lock<cksum>/s<k>,
+  the cksum taken over Cargo.lock with workspace member versions stripped, so a
+  version bump keeps the key.
   Free slots are tried in order: last used by this branch, then by the default
   branch, then any. A slot with no build yet is seeded by copying the newest
-  slot of an earlier Cargo.lock (the default branch's first). The slot is
+  slot of another Cargo.lock with the same toolchain, triple and profile
+  (the default branch's first, then the newest free one). A slot that already
+  holds a build of this key, or is seeded from CI_PREBUILT_TARGET, sets
+  CARGO_TARGET_CACHE_WARM=true for build-target's registry-crate check. The slot is
   flocked for the rest of the job, so up to `slots` concurrent jobs per key each
   get their own dir and the disk guard never prunes one in use. Before taking a
   slot, unlocked slots are pruned oldest first while the whole root holds more

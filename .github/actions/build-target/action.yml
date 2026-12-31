@@ -113,7 +113,11 @@ runs:
         export CARGO_BUILD_TARGET="$TARGET"
         echo "→ $builder --profile ${PROFILE} --locked --target ${TARGET}$bin_flags"
         # shellcheck disable=SC2086
-        $builder --profile "$PROFILE" --locked --target "$TARGET" $bin_flags
+        $builder --profile "$PROFILE" --locked --target "$TARGET" $bin_flags 2>&1 | tee "${RUNNER_TEMP:-/tmp}/cargo-build.log"
+
+    - name: Registry crates compiled
+      shell: bash
+      run: /bin/bash "$GITHUB_ACTION_PATH/registry-compiles.sh" "${RUNNER_TEMP:-/tmp}/cargo-build.log"
 
     - name: Assert binaries built
       shell: bash

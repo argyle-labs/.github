@@ -44,6 +44,7 @@ else
 fi
 
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../crate-hashes/manifest-inputs.sh"
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
 
@@ -98,7 +99,7 @@ flags="${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}${!lvar:-}${!rvar:-}${CARGO_PRO
   "${CARGO_PROFILE_DEV_DEBUG:-}" "${CARGO_PROFILE_TEST_DEBUG:-}" | cksum | awk '{print $1}')
 prefix=$(slug "$toolchain-$triple-$PROFILE$flags")
 lock=""
-[ ! -f Cargo.lock ] || lock=-lock$(cksum < Cargo.lock | awk '{print $1}')
+[ ! -f Cargo.lock ] || lock=-lock$(strip_versions Cargo.lock < ./Cargo.lock | cksum | awk '{print $1}')
 key="$prefix$lock"
 base="$root/target/$scope/$key"
 branch=${BRANCH:-}
@@ -129,30 +130,41 @@ rank() {
   fi
 }
 
-seed() {
-  local slot=$1 donor="" t newest=0 d prebuilt
-  [ ! -e "$slot/.src-mtimes" ] || return 0
-  for d in "$slot"/*; do
+built() {
+  local d
+  for d in "$1"/*; do
     [ ! -e "$d" ] || return 0
   done
-  for d in "$root/target/$scope/$prefix"*/s*; do
-    [ -d "$d" ] && [ -e "$d/.src-mtimes" ] || continue
-    case "$d" in "$base"/*) continue ;; esac
-    t=$(mtime "$d/.last-used" 2>/dev/null || echo 0)
-    [ "$(cat "$d/.branch" 2>/dev/null || true)" = "$default_branch" ] && t=$((t + 1000000000))
-    if [ "$t" -gt "$newest" ]; then newest=$t donor=$d; fi
-  done
-  if [ -z "$donor" ]; then
-    prebuilt=${CI_PREBUILT_TARGET:-}
-    [ -n "$prebuilt" ] && [ -d "$prebuilt" ] || return 0
-    cp -a "$prebuilt/." "$slot/" && echo "seeded from the prebuilt dependencies at $prebuilt" >&2
-    return 0
-  fi
-  if trylock "$donor/.lock" cp -a "$donor/." "$slot/"; then
-    echo "seeded from ${donor#"$root"/}" >&2
-  fi
+  return 1
 }
 
+seed() {
+  local slot=$1 t d prebuilt
+  if built "$slot"; then
+    : > "$warm"
+    return 0
+  fi
+  for d in "$root/target/$scope/$prefix"/s* "$root/target/$scope/$prefix"-lock*/s*; do
+    built "$d" || continue
+    case "$d" in "$base"/*) continue ;; esac
+    t=$(mtime "$d/.last-used" 2>/dev/null || mtime "$d")
+    [ "$(cat "$d/.branch" 2>/dev/null || true)" = "$default_branch" ] && t=$((t + 1000000000))
+    echo "$t $d"
+  done | sort -rn | while read -r t d; do
+    if trylock "$d/.lock" cp -a "$d/." "$slot/"; then
+      echo "seeded from ${d#"$root"/}" >&2
+      break
+    fi
+    echo "donor ${d#"$root"/} busy" >&2
+  done
+  built "$slot" && return 0
+  prebuilt=${CI_PREBUILT_TARGET:-}
+  [ -n "$prebuilt" ] && [ -d "$prebuilt" ] || return 0
+  cp -a "$prebuilt/." "$slot/" && : > "$warm" && echo "seeded from the prebuilt dependencies at $prebuilt" >&2
+}
+
+warm="$HOLD/.cargo-target-cache.warm"
+rm -f "$warm"
 ready="$HOLD/.cargo-target-cache.ready.$$"
 busy="$HOLD/.cargo-target-cache.busy.$$"
 order=$(k=0; while [ "$k" -lt "$slots" ]; do echo "$(rank "$k") $k"; k=$((k + 1)); done | sort -n -k1,1 -k2,2 | awk '{print $2}')

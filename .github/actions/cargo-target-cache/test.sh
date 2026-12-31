@@ -98,6 +98,36 @@ esac
 is 'a new key is seeded from the default branch build' "$(cat "$seeded/lib.rlib" 2>/dev/null)" main-build
 is 'the seeded slot belongs to its new branch' "$(cat "$seeded/.branch")" feat
 release s1
+lockfile() {
+  printf '[[package]]\nname = "app"\nversion = "%s"\ndependencies = ["dep"]\n\n' "$1"
+  printf '[[package]]\nname = "dep"\nversion = "%s"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' "$2"
+}
+lockfile 0.1.0 1.0.0 > Cargo.lock
+v1=$(pjob v1 main)
+release v1
+sleep 3
+lockfile 0.2.0 1.0.0 > Cargo.lock
+is 'a workspace version bump keeps the key' "$(pjob v2 main)" "$v1"
+release v2
+sleep 3
+lockfile 0.2.0 1.1.0 > Cargo.lock
+dep=$(pjob v3 main)
+is 'a dependency change gets a new key' "$([ "${dep%/s*}" != "${v1%/s*}" ] && echo yes)" yes
+release v3
+echo held > "$v1/lib.rlib"
+sleep 1
+touch "$v1/.last-used"
+mkdir -p "$work/hold.v4"
+lockfile 0.2.0 1.2.0 > Cargo.lock
+warmed=$(ROOT=$proot REPO=org/app PROFILE=dev HOLD="$work/hold.v4" BUDGET_GB=100 BRANCH=main DEFAULT_BRANCH=main bash "$script" 2>/dev/null)
+is 'a dependency change is seeded from the newest slot of the same profile and triple' "$(cat "$warmed/lib.rlib" 2>/dev/null)" held
+is 'a donor-seeded slot is not warm' "$(exists "$work/hold.v4/.cargo-target-cache.warm")" no
+release v4
+sleep 3
+mkdir -p "$work/hold.v5"
+ROOT=$proot REPO=org/app PROFILE=dev HOLD="$work/hold.v5" BUDGET_GB=100 BRANCH=main DEFAULT_BRANCH=main bash "$script" >/dev/null 2>&1
+is 'a slot built under the same key is warm' "$(exists "$work/hold.v5/.cargo-target-cache.warm")" yes
+release v5
 mkdir -p "$work/prebuilt/debug"
 echo deps > "$work/prebuilt/debug/dep.rlib"
 mkdir -p "$work/hold.p1"

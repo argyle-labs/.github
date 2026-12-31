@@ -1,0 +1,68 @@
+name: Dependency image
+description: >
+  Keys a prebuilt-dependency image on the given paths with workspace member
+  versions stripped from every Cargo.lock / Cargo.toml (crate-hashes
+  strip_versions), so a version bump reuses the image, and reports whether
+  `<registry>/<name>:lock-<key>[-<suffix>]` exists yet. Needs a checkout.
+
+inputs:
+  name:
+    description: 'Image name without registry, e.g. `argyle-labs/orca-ci-deps`.'
+    required: true
+  suffix:
+    description: 'Appended to the tag as `-<suffix>`, e.g. a target triple. Empty adds nothing.'
+    required: false
+    default: ""
+  paths:
+    description: 'Tracked paths the image is built from.'
+    required: false
+    default: Cargo.lock rust-toolchain.toml .cargo/config.toml .github/ci-deps
+  extra:
+    description: 'Extra key input, e.g. the base image.'
+    required: false
+    default: ""
+  registry:
+    required: false
+    default: gitea.scottkey.me
+  registry-http:
+    required: false
+    default: "false"
+  username:
+    required: true
+  password:
+    required: true
+
+outputs:
+  key:
+    description: '`lock-<key>`, without the suffix.'
+    value: ${{ steps.pick.outputs.key }}
+  tag:
+    description: '`lock-<key>[-<suffix>]`.'
+    value: ${{ steps.pick.outputs.tag }}
+  image:
+    description: Full image reference.
+    value: ${{ steps.pick.outputs.image }}
+  missing:
+    description: "'true' when the image is not in the registry yet."
+    value: ${{ steps.pick.outputs.missing }}
+
+runs:
+  using: composite
+  steps:
+    - name: Registry login
+      uses: argyle-labs/.github/.github/actions/registry-login@main
+      with:
+        registry: ${{ inputs.registry }}
+        registry-http: ${{ inputs.registry-http }}
+        username: ${{ inputs.username }}
+        password: ${{ inputs.password }}
+    - name: Pick the image
+      id: pick
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        SUFFIX: ${{ inputs.suffix }}
+        KEY_PATHS: ${{ inputs.paths }}
+        EXTRA: ${{ inputs.extra }}
+        REGISTRY: ${{ inputs.registry }}
+      run: /bin/bash "$GITHUB_ACTION_PATH/pick.sh"
