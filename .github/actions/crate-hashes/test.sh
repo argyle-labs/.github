@@ -15,11 +15,15 @@ cat > Cargo.toml <<'T'
 [workspace]
 members = ["a", "b", "c", "d"]
 resolver = "2"
+
+[workspace.package]
+version = "0.0.0"
 T
-for c in a b c d; do
+for c in a b c; do
   printf '[package]\nname = "%s"\nversion = "0.0.0"\nedition = "2021"\n' "$c" > "$c/Cargo.toml"
 done
-printf '[dependencies]\na = { path = "../a", optional = true }\n[dev-dependencies]\nb = { path = "../b" }\n' >> c/Cargo.toml
+printf '[package]\nname = "d"\nversion.workspace = true\nedition = "2021"\n' > d/Cargo.toml
+printf '[dependencies]\na = { path = "../a", version = "=0.0.0", optional = true }\n[dev-dependencies]\nb = { path = "../b" }\n' >> c/Cargo.toml
 echo 'pub const X: u8 = 1;' > shared/x.rs
 echo 'one' > shared/assets/one.txt
 echo '-- m' > migrations/0001.sql
@@ -215,4 +219,28 @@ actions_check 'an action the test job reaches moves every crate' actions/cargo-t
 actions_check 'a script reached through dirname-of-script/.. moves every crate' actions/path-utils/normpath.sh moves
 actions_check 'a script reached through a here-dir/.. path moves every crate' actions/crate-latest/latest.sh moves
 rm -rf "$shared_copy"
+
+git commit -qm fixture
+before=$(run | jq -cS .)
+sed -i.bak 's/"=\{0,1\}0\.0\.0"/"0.2.26"/; s/version = "=0\.0\.0"/version = "=0.2.26"/' Cargo.toml a/Cargo.toml b/Cargo.toml c/Cargo.toml
+rm -f ./*.bak ./*/*.bak
+cargo update -q --workspace --offline
+git add -A
+if [ "$(git diff --cached --name-only | tr '\n' ' ')" != "Cargo.lock Cargo.toml a/Cargo.toml b/Cargo.toml c/Cargo.toml " ]; then
+  echo "FAIL: version bump fixture touched $(git diff --cached --name-only | tr '\n' ' ')" >&2
+  fail=1
+elif [ "$(run | jq -cS .)" = "$before" ]; then
+  echo "ok: a version-only change keeps every hash"
+else
+  echo "FAIL: a version-only change moved crate hashes" >&2
+  fail=1
+fi
+printf '[features]\nx = []\n' >> a/Cargo.toml
+git add -A
+if [ "$(run | jq -r .a)" != "$(jq -r .a <<< "$before")" ]; then
+  echo "ok: a non-version manifest change moves the crate hash"
+else
+  echo "FAIL: a non-version manifest change kept the crate hash" >&2
+  fail=1
+fi
 exit "$fail"

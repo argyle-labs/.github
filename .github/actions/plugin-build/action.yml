@@ -1,7 +1,7 @@
 name: Plugin build (single target)
 description: >-
   Build one target triple's release binaries for an orca subprocess plugin:
-  export the release version as ORCA_RELEASE_VERSION, compile (native cargo build when the
+  write the release version into Cargo.toml, compile (native cargo build when the
   runner matches the target, else cargo zigbuild), then stage each binary +
   sha256 into dist/ and upload it as an artifact. The caller owns checkout.
 
@@ -10,7 +10,7 @@ inputs:
     description: Rust target triple (e.g. x86_64-unknown-linux-gnu).
     required: true
   version:
-    description: Release version (e.g. 0.2.0), exported as ORCA_RELEASE_VERSION; Cargo.toml is never edited.
+    description: Release version (e.g. 0.2.0), written into Cargo.toml (write-release-version).
     required: true
   tag:
     description: Tag used in asset filenames (e.g. v0.2.0).
@@ -85,14 +85,15 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Export release version
+    - name: Require a release version
       shell: bash
       env:
         REL_VERSION: ${{ inputs.version }}
-      run: |
-        set -euo pipefail
-        [ -n "$REL_VERSION" ] || { echo "::error::version input is empty"; exit 1; }
-        echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
+      run: '[ -n "$REL_VERSION" ] || { echo "::error::version input is empty"; exit 1; }'
+    - name: Write release version
+      uses: argyle-labs/.github/.github/actions/write-release-version@main
+      with:
+        version: ${{ inputs.version }}
 
     - name: Detect native vs cross
       id: host

@@ -3,9 +3,9 @@ description: >
   Write a release version into the workspace Cargo.toml: the first
   `version = "..."` line plus every internal path-dep `=<old>` pin, then
   refresh the member entries of Cargo.lock, failing if any non-member entry
-  moves. Exports ORCA_RELEASE_VERSION. Only crate publishing uses it, after the
-  release build, because a registry crate's version is its Cargo.toml version;
-  builds never edit Cargo.toml.
+  moves, and export ORCA_BUILD_KIND=release. Already at the version, the
+  manifests are left untouched. Crate hashing ignores version fields, so the
+  write keeps every cached build and test result.
 
 inputs:
   version:
@@ -27,6 +27,8 @@ runs:
       run: |
         set -euo pipefail
         old="$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/' || true)"
+        echo "ORCA_BUILD_KIND=release" >> "$GITHUB_ENV"
+        [ "$old" != "$REL_VERSION" ] || { echo "workspace version already $REL_VERSION"; exit 0; }
         # Replace the first workspace `version = "..."` — don't match the old
         # value (avoids escaping pre-release strings). Portable sed (Linux CI).
         sed -i 's/^version = ".*"/version = "'"$REL_VERSION"'"/' Cargo.toml
@@ -49,5 +51,3 @@ runs:
         [ "$before" = "$after" ] || { echo "::error::cargo update --workspace changed non-member lock entries (stale/drifted Cargo.lock) — regenerate with no .cargo/config.toml and commit"; diff <(echo "$before") <(echo "$after"); exit 1; }
         cargo metadata --locked --format-version=1 >/dev/null \
           || { echo "::error::Cargo.lock out of sync after version write"; exit 1; }
-        # orca's build.rs bakes this verbatim; harmless for plugins.
-        echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"

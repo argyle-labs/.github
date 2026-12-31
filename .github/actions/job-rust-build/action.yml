@@ -43,10 +43,6 @@ inputs:
     description: 'rust-setup `drop-cargo-config`.'
     required: false
     default: "true"
-  version-env:
-    description: 'Variable set to `0.0.0-dev+gci` before building, for build scripts that otherwise derive a version from git (a fixed value keeps them cached). Empty sets nothing.'
-    required: false
-    default: ""
   build-jobs:
     description: 'CARGO_BUILD_JOBS. Empty keeps cargo''s default parallelism.'
     required: false
@@ -225,14 +221,6 @@ runs:
           CARGO_TERM_COLOR=always
           CARGO_NET_GIT_FETCH_WITH_CLI=true
           OPENSSL_NO_VENDOR=1
-    - name: Pin workspace version
-      if: ${{ (steps.sel.outputs.selection != '' || steps.size.outputs.run == 'true') && inputs.version-env != '' }}
-      shell: bash
-      env:
-        VAR: ${{ inputs.version-env }}
-      run: |
-        set -euo pipefail
-        echo "$VAR=0.0.0-dev+gci" >> "$GITHUB_ENV"
     - name: Build test archive (cargo llvm-cov nextest-archive)
       if: ${{ steps.sel.outputs.selection != '' }}
       uses: argyle-labs/.github/.github/actions/cargo-build@main
@@ -338,7 +326,6 @@ runs:
         UI: ${{ inputs.ui }}
         TOOLKIT: ${{ steps.toolkit.outputs.versions }}
         DROP_CARGO_CONFIG: ${{ inputs.drop-cargo-config }}
-        VERSION_ENV: ${{ inputs.version-env }}
       run: |
         set -euo pipefail
         if [ -s "$DIR/base-sha" ]; then
@@ -363,9 +350,6 @@ runs:
         [ "$DROP_CARGO_CONFIG" != true ] || /bin/bash "$actions/rust-setup/drop-cargo-patches.sh"
         version=$(tr ',' '\n' <<< "$TOOLKIT" | sed -n 's/^orca-plugin-toolkit@//p' | head -1)
         VERSION=$version /bin/bash "$actions/plugin-toolkit-latest/update.sh"
-        if [ -n "$VERSION_ENV" ]; then
-          export "$VERSION_ENV=0.0.0-dev+gci"
-        fi
         have=$(cargo metadata --no-deps --format-version 1 \
           | jq -r '.packages[].targets[] | select(.kind | index("bin")) | .name' | sort -u)
         args=()
