@@ -94,8 +94,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test
         run: bash .github/actions/cargo-target-cache/test.sh
-      - name: build-target self-test
-        run: bash .github/actions/build-target/test.sh
+      - name: cargo-target-cache-complete self-test
+        run: bash .github/actions/cargo-target-cache-complete/test.sh
       - name: deps-image self-test
         run: bash .github/actions/deps-image/test.sh
 

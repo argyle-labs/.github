@@ -69,7 +69,7 @@ self_heal_stale_dev_targets() {
 # Runs under lockf with the slot lock held; the kernel drops the lock if this
 # process dies, so there is no stale-lock state to clean up.
 inner() {
-  slot="$1"; k="$2"
+  slot="$1"; k="$2"; port="${3:-$((4300 + k))}"
   : > "$SLOT_WORK/acquired"
   touch "$slot/.last-used"
 
@@ -100,7 +100,7 @@ inner() {
   export CARGO_TARGET_DIR="$slot" TARGET="$SLOT_TARGET" BINS="$SLOT_BINS"
   # Per-slot port keeps concurrent jobs and the operator's own server (default
   # port) apart; only this port is ever stopped.
-  export SCCACHE_SERVER_PORT=$((4300 + k))
+  export SCCACHE_SERVER_PORT="$port"
   use_sccache=false
   if [ "$SLOT_SCCACHE" = true ]; then
     if command -v sccache >/dev/null 2>&1; then
@@ -216,7 +216,7 @@ trap 'rm -rf "$SLOT_WORK"' EXIT
 if [ -n "$SLOT_DIR" ]; then
   k=${SLOT_DIR##*/s}
   case "$k" in ''|*[!0-9]*) echo "::error::mint-cargo-slot: target-dir must be a cargo-target-cache slot (.../s<k>), got '$SLOT_DIR'"; exit 1 ;; esac
-  inner "$SLOT_DIR" "$k"
+  inner "$SLOT_DIR" "$k" $((4400 + $(printf '%s' "$SLOT_DIR" | cksum | awk '{print $1 % 500}')))
   exit $?
 fi
 

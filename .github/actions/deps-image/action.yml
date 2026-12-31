@@ -3,20 +3,21 @@ description: >
   Keys a prebuilt-dependency image on the given paths with workspace member
   versions stripped from every Cargo.lock / Cargo.toml (crate-hashes
   strip_versions), so a version bump reuses the image, and reports whether
-  `<registry>/<name>:lock-<key>[-<suffix>]` exists yet. Needs a checkout.
+  `<registry>/<name>:lock-<key>[-<suffix>]` exists yet, for each suffix.
+  Needs a checkout.
 
 inputs:
   name:
     description: 'Image name without registry, e.g. `argyle-labs/orca-ci-deps`.'
     required: true
-  suffix:
-    description: 'Appended to the tag as `-<suffix>`, e.g. a target triple. Empty adds nothing.'
+  suffixes:
+    description: 'Space-separated tag suffixes (`-<suffix>`), e.g. target triples. Empty checks the bare tag.'
     required: false
     default: ""
   paths:
     description: 'Tracked paths the image is built from.'
     required: false
-    default: Cargo.lock rust-toolchain.toml .cargo/config.toml .github/ci-deps
+    default: Cargo.lock Cargo.toml */Cargo.toml rust-toolchain.toml .cargo/config.toml .github/ci-deps
   extra:
     description: 'Extra key input, e.g. the base image.'
     required: false
@@ -37,13 +38,16 @@ outputs:
     description: '`lock-<key>`, without the suffix.'
     value: ${{ steps.pick.outputs.key }}
   tag:
-    description: '`lock-<key>[-<suffix>]`.'
+    description: '`lock-<key>[-<suffix>]` of the first suffix.'
     value: ${{ steps.pick.outputs.tag }}
   image:
-    description: Full image reference.
+    description: Full image reference of the first suffix.
     value: ${{ steps.pick.outputs.image }}
+  images:
+    description: 'JSON map of suffix to image reference, empty when that image is not in the registry.'
+    value: ${{ steps.pick.outputs.images }}
   missing:
-    description: "'true' when the image is not in the registry yet."
+    description: "'true' when any image is not in the registry yet."
     value: ${{ steps.pick.outputs.missing }}
 
 runs:
@@ -61,7 +65,7 @@ runs:
       shell: bash
       env:
         NAME: ${{ inputs.name }}
-        SUFFIX: ${{ inputs.suffix }}
+        SUFFIXES: ${{ inputs.suffixes }}
         KEY_PATHS: ${{ inputs.paths }}
         EXTRA: ${{ inputs.extra }}
         REGISTRY: ${{ inputs.registry }}

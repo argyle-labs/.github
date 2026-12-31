@@ -45,6 +45,7 @@ fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../crate-hashes/manifest-inputs.sh"
+. "$here/lib.sh"
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
 
@@ -71,7 +72,7 @@ prune() {
   total=$(du -sk "$root/target" | awk '{print $1}')
   [ "$total" -gt "$max_kb" ] || return 0
   n=0
-  for d in "$root"/target/*/*/s*; do
+  for d in "$root"/target/*/[0-9]*-*/s*; do
     [ -d "$d" ] || continue
     if [ -e "$d/.last-used" ]; then t=$(mtime "$d/.last-used"); else t=$(mtime "$d"); fi
     echo "$t $d"
@@ -98,8 +99,20 @@ flags="${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}${!lvar:-}${!rvar:-}${CARGO_PRO
 [ -z "$flags" ] || flags=-$(printf '%s\n' "${RUSTFLAGS:-}" "${CARGO_ENCODED_RUSTFLAGS:-}" "${!lvar:-}" "${!rvar:-}" \
   "${CARGO_PROFILE_DEV_DEBUG:-}" "${CARGO_PROFILE_TEST_DEBUG:-}" | cksum | awk '{print $1}')
 prefix=$(slug "$toolchain-$triple-$PROFILE$flags")
+zig_versions() {
+  case "$triple" in x86_64-unknown-linux-gnu | *-apple-darwin) return 0 ;; esac
+  command -v cargo-zigbuild >/dev/null 2>&1 || return 0
+  cargo-zigbuild --version 2>/dev/null || true
+  zig version 2>/dev/null || true
+}
+inputs=$(
+  [ ! -f Cargo.lock ] || strip_versions Cargo.lock < ./Cargo.lock
+  { git ls-files -s -- Cargo.toml '*/Cargo.toml' .cargo/config.toml 2>/dev/null || true; } | manifest_inputs
+  env | grep -E '^(CARGO_PROFILE_[A-Z0-9_]+|RELEASE_FEATURES|RELEASE_NO_DEFAULT_FEATURES)=' | sort || true
+  zig_versions
+)
 lock=""
-[ ! -f Cargo.lock ] || lock=-lock$(strip_versions Cargo.lock < ./Cargo.lock | cksum | awk '{print $1}')
+[ -z "$inputs" ] || lock=-lock$(printf '%s\n' "$inputs" | cksum | awk '{print $1}')
 key="$prefix$lock"
 base="$root/target/$scope/$key"
 branch=${BRANCH:-}
@@ -108,6 +121,22 @@ default_branch=${DEFAULT_BRANCH:-main}
 if [ "${1:-}" = __prune ]; then
   prune
   exit 0
+fi
+
+empty() {
+  find "$1" -mindepth 1 -maxdepth 1 ! -name .lock ! -name .last-used ! -name .branch -exec rm -rf {} +
+}
+
+copy_into() {
+  cp -a "$1/." "$2/" && return 0
+  empty "$2"
+  echo "copy from ${1#"$root"/} failed; emptied ${2#"$root"/}" >&2
+  return 3
+}
+
+if [ "${1:-}" = __copy ]; then
+  copy_into "$2" "$3"
+  exit $?
 fi
 
 shared_dir "$root/target"
@@ -139,11 +168,7 @@ built() {
 }
 
 seed() {
-  local slot=$1 t d prebuilt
-  if built "$slot"; then
-    : > "$warm"
-    return 0
-  fi
+  local slot=$1 t d rc prebuilt
   for d in "$root/target/$scope/$prefix"/s* "$root/target/$scope/$prefix"-lock*/s*; do
     built "$d" || continue
     case "$d" in "$base"/*) continue ;; esac
@@ -151,16 +176,30 @@ seed() {
     [ "$(cat "$d/.branch" 2>/dev/null || true)" = "$default_branch" ] && t=$((t + 1000000000))
     echo "$t $d"
   done | sort -rn | while read -r t d; do
-    if trylock "$d/.lock" cp -a "$d/." "$slot/"; then
-      echo "seeded from ${d#"$root"/}" >&2
-      break
-    fi
-    echo "donor ${d#"$root"/} busy" >&2
+    rc=0
+    trylock "$d/.lock" /bin/bash "$0" __copy "$d" "$slot" || rc=$?
+    case "$rc" in
+      0) echo "seeded from ${d#"$root"/}" >&2; break ;;
+      3) ;;
+      *) echo "donor ${d#"$root"/} busy" >&2 ;;
+    esac
   done
   built "$slot" && return 0
   prebuilt=${CI_PREBUILT_TARGET:-}
   [ -n "$prebuilt" ] && [ -d "$prebuilt" ] || return 0
-  cp -a "$prebuilt/." "$slot/" && : > "$warm" && echo "seeded from the prebuilt dependencies at $prebuilt" >&2
+  copy_into "$prebuilt" "$slot" || return 0
+  echo "seeded from the prebuilt dependencies at $prebuilt" >&2
+  if prebuilt_warm "$prebuilt"; then : > "$warm"; fi
+}
+
+take() {
+  local slot=$1
+  if [ "$(cat "$slot/.complete" 2>/dev/null || true)" = "$key" ]; then
+    : > "$warm"
+  elif ! built "$slot"; then
+    seed "$slot"
+  fi
+  rm -f "$slot/.complete"
 }
 
 warm="$HOLD/.cargo-target-cache.warm"
@@ -183,7 +222,7 @@ for k in $order; do
   done
   if [ -e "$ready" ]; then
     rm -f "$ready"
-    seed "$slot"
+    take "$slot"
     touch "$slot/.last-used"
     [ -z "$branch" ] || printf '%s\n' "$branch" > "$slot/.branch"
     echo "slot s$k of ${base#"$root"/}" >&2

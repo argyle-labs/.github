@@ -25,8 +25,12 @@ inputs:
     description: mint-cargo-slot scope, shared by every release build.
     required: false
     default: orca
+  cache-budget-gb:
+    description: cargo-target-cache budget for the darwin release slots' root.
+    required: false
+    default: "40"
   cap-gb:
-    description: mint-cargo-slot per-slot size cap.
+    description: mint-cargo-slot per-slot size cap, used when no cache slot is free.
     required: false
     default: "6"
 
@@ -62,6 +66,7 @@ runs:
       with:
         profile: release
         triple: ${{ inputs.target }}
+        budget-gb: ${{ inputs.cache-budget-gb }}
     - name: Build darwin binary natively (mint-cargo-slot)
       uses: argyle-labs/.github/.github/actions/mint-cargo-slot@main
       with:
@@ -74,10 +79,12 @@ runs:
         sccache: "false"
         run: |
           source scripts/release-lib.sh
-          cargo_build_target "$TARGET" "$(release_cargo_jobs 1)" 2>&1 | tee "${RUNNER_TEMP:-/tmp}/cargo-build.log"
+          cargo_build_target "$TARGET" "$(release_cargo_jobs 1)" 2>&1 | tee "$RUNNER_TEMP/cargo-build.log"
     - name: Registry crates compiled
-      shell: bash
-      run: /bin/bash "$GITHUB_ACTION_PATH/../build-target/registry-compiles.sh" "${RUNNER_TEMP:-/tmp}/cargo-build.log"
+      uses: argyle-labs/.github/.github/actions/cargo-target-cache-complete@main
+      with:
+        log: ${{ runner.temp }}/cargo-build.log
+        target: ${{ inputs.target }}
     - name: Stage, checksum and smoke-test
       shell: bash
       env:
