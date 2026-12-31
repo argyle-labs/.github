@@ -43,6 +43,12 @@ outputs:
   image:
     description: Full image reference of the first suffix.
     value: ${{ steps.pick.outputs.image }}
+  seed-tag:
+    description: '`seed[-<suffix>]` of the first suffix, the moving tag of its latest build.'
+    value: ${{ steps.pick.outputs.seed-tag }}
+  seed:
+    description: 'Full seed image reference of the first suffix, empty when it is not in the registry.'
+    value: ${{ steps.pick.outputs.seed }}
   images:
     description: 'JSON map of suffix to image reference, empty when that image is not in the registry.'
     value: ${{ steps.pick.outputs.images }}

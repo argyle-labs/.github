@@ -29,6 +29,17 @@ is 'the key omits the suffix' "$(pick 0.1.0 1.0.0 x86_64-unknown-linux-gnu key)"
 is 'the image is the registry reference' "$(pick 0.1.0 1.0.0 '' image)" "reg/org/deps:$v1"
 is 'an absent image is missing' "$(pick 0.1.0 1.0.0 '' missing)" true
 is 'each suffix maps to its image, empty when absent' "$(pick 0.1.0 1.0.0 'a b' images)" '{"a":"","b":""}'
+is 'the seed tag is the moving tag of the suffix' "$(pick 0.1.0 1.0.0 'a b' seed-tag)" seed-a
+is 'the bare seed tag has no suffix' "$(pick 0.1.0 1.0.0 '' seed-tag)" seed
+is 'an absent seed builds from scratch' "$(pick 0.1.0 1.0.0 a seed)" ""
+cat > "$work/bin/docker" <<'EOF'
+#!/bin/sh
+case "$4" in *:seed-a) exit 0 ;; esac
+exit 1
+EOF
+is 'a published seed is passed as the full reference' "$(pick 0.1.0 1.0.0 a seed)" reg/org/deps:seed-a
+is 'a seed does not mark the image present' "$(pick 0.1.0 1.0.0 a missing)" true
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/docker"
 mkdir -p .cargo app
 printf '[package]\nname = "app"\nversion = "0.1.0"\n' > app/Cargo.toml
 git add app/Cargo.toml

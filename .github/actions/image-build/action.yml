@@ -22,6 +22,10 @@ inputs:
     description: 'Image tag. Empty tags by the commit tree sha (`tree-<sha>`).'
     required: false
     default: ""
+  extra-tags:
+    description: 'Space-separated tags also pushed with a successful build, e.g. a moving `seed` tag.'
+    required: false
+    default: ""
   build-args:
     description: 'buildx build args, one `KEY=value` per line.'
     required: false
@@ -69,12 +73,16 @@ runs:
         REGISTRY: ${{ inputs.registry }}
         NAME: ${{ inputs.name }}
         TAG: ${{ inputs.tag }}
+        EXTRA_TAGS: ${{ inputs.extra-tags }}
       run: |
         set -euo pipefail
         repo="$REGISTRY/${NAME,,}"
         ref="$repo:${TAG:-tree-$(git rev-parse 'HEAD^{tree}')}"
         echo "repo=$repo" >> "$GITHUB_OUTPUT"
         echo "ref=$ref" >> "$GITHUB_OUTPUT"
+        tags=$ref
+        for extra in $EXTRA_TAGS; do tags="$tags,$repo:$extra"; done
+        echo "tags=$tags" >> "$GITHUB_OUTPUT"
         if err=$(docker buildx imagetools inspect "$ref" 2>&1 >/dev/null); then
           echo "exists=true" >> "$GITHUB_OUTPUT"
           echo "Image $ref already exists; skipping build" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -92,9 +100,13 @@ runs:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
         platforms: ${{ inputs.platforms }}
-        build-args: ${{ inputs.build-args }}
+        extra-tags:
+    description: 'Space-separated tags also pushed with a successful build, e.g. a moving `seed` tag.'
+    required: false
+    default: ""
+  build-args: ${{ inputs.build-args }}
         push: true
-        tags: ${{ steps.check.outputs.ref }}
+        tags: ${{ steps.check.outputs.tags }}
         cache-from: type=registry,ref=${{ steps.check.outputs.repo }}:buildcache
         cache-to: type=registry,ref=${{ steps.check.outputs.repo }}:buildcache,mode=max
 
