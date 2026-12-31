@@ -36,7 +36,7 @@ git add -A
 cargo generate-lockfile -q --offline
 git add -A
 
-run() { WORKFLOW_FILE=.github/workflows/ci.yml bash "$script"; }
+run() { bash "$script"; }
 fail=0
 check() {
   local crate=$1 file=$2 before after
@@ -52,6 +52,15 @@ check() {
   fi
 }
 check a shared/x.rs
+before=$(run)
+echo 'jobs: {}' >> .github/workflows/ci.yml
+git add -A
+if [ "$before" = "$(run)" ]; then
+  echo "ok: a workflow change keeps every crate hash"
+else
+  echo "FAIL: a workflow change moved crate hashes" >&2
+  fail=1
+fi
 check b shared/assets/one.txt
 check c migrations/0001.sql
 check c a/src/lib.rs
@@ -200,7 +209,7 @@ git add -A
 shared_copy=$(mktemp -d)
 cp -R "$(dirname "$script")/../.." "$shared_copy/gh"
 copied="$shared_copy/gh/actions/crate-hashes/hashes.sh"
-copy_run() { WORKFLOW_FILE=.github/workflows/ci.yml bash "$copied"; }
+copy_run() { bash "$copied"; }
 actions_check() {
   local name=$1 file=$2 want=$3 before after
   before=$(copy_run | jq -c .)

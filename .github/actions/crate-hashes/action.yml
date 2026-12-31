@@ -5,11 +5,11 @@ description: >
   depends on (normal, dev and build, transitively), and the workspace-wide
   inputs (Cargo.lock, root Cargo.toml, rust-toolchain*, .cargo/config.toml,
   .config/nextest.toml, clippy.toml, rustfmt.toml (dotted forms too),
-  the calling workflow file, the shared Rust CI job actions (job-rust-build,
-  job-rust-test, job-rust-coverage, job-rust-lint and every action they
-  reach), image tag,
-  `rustc -vV`). Pin every argyle-labs/.github action to the same ref: nested
-  actions are pulled `@main`. The closure is resolved
+  the shared Rust CI job actions (job-rust-build, job-rust-test,
+  job-rust-coverage, job-rust-lint and every action they reach), image tag,
+  `rustc -vV`). The calling workflow is not hashed: ci-pass-cache keys each
+  marker by its job's definition. Pin every argyle-labs/.github action to the
+  same ref: nested actions are pulled `@main`. The closure is resolved
   with all features enabled. Feeds ci-pass-cache's batch modes.
 
 inputs:
@@ -34,13 +34,6 @@ inputs:
       missing path or failing filter fails the run.
     required: false
     default: ""
-  workflow-file:
-    description: >
-      Calling workflow path relative to the repo root (not working-directory),
-      e.g. `.github/workflows/ci.yml`. Falls back to GITHUB_WORKFLOW_REF when
-      empty.
-    required: false
-    default: ""
   working-directory:
     required: false
     default: "."
@@ -61,7 +54,6 @@ runs:
         IMAGE: ${{ inputs.image }}
         EXTRA_PATHS: ${{ inputs.extra-paths }}
         SLICES: ${{ inputs.slices }}
-        WORKFLOW_FILE: ${{ inputs.workflow-file }}
         CARGO_HTTP_MULTIPLEXING: "false"
         CARGO_NET_RETRY: "10"
         CARGO_HTTP_TIMEOUT: "60"

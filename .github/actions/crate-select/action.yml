@@ -73,7 +73,6 @@ runs:
       uses: argyle-labs/.github/.github/actions/crate-hashes@main
       with:
         image: ${{ inputs.image }}
-        workflow-file: ${{ inputs.workflow-file }}
         extra-paths: ${{ inputs.extra-paths }}
         slices: ${{ inputs.slices }}
     - name: Check pass cache
@@ -82,6 +81,7 @@ runs:
       with:
         mode: check-batch
         job: ${{ inputs.job }}
+        workflow-file: ${{ inputs.workflow-file }}
         also-require: ${{ inputs.also-require }}
         hashes: ${{ inputs.hashes || steps.src.outputs.hashes }}
         force: ${{ inputs.force }}

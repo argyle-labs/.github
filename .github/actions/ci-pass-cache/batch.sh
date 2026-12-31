@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Per-crate pass markers at ci-pass/<repo>/<job>/crate/<name>/<hash>.
+# Per-crate pass markers at ci-pass/<repo>/<job>/crate/<name>/<hash>[-<job def>].
 # check-batch writes `missing` (JSON list) and `packages` (-p args);
 # record-batch writes markers for $CRATES. Any backend failure in check-batch
 # reports every crate as missing.
@@ -31,9 +31,9 @@ case "$ENDPOINT" in *://*) base="$ENDPOINT" ;; *) base="http://$ENDPOINT" ;; esa
 . "$(dirname "$0")/s3.sh"
 # One line per marker: "<crate> <job> <url>".
 markers() {
-  jq -r --arg jobs "$1" --arg base "$base/$BUCKET/ci-pass/$GITHUB_REPOSITORY" --argjson h "$HASHES" '
+  jq -r --arg jobs "$1" --arg base "$base/$BUCKET/ci-pass/$GITHUB_REPOSITORY" --argjson h "$HASHES" --argjson s "$SUFFIXES" '
     .[] as $c | ($jobs | split(" ") | map(select(. != "")))[] as $j
-    | "\($c) \($j) \($base)/\($j)/crate/\($c)/\($h[$c])"' <<< "$2"
+    | "\($c) \($j) \($base)/\($j)/crate/\($c)/\($h[$c])\($s[$j])"' <<< "$2"
 }
 # Reads marker lines and runs one curl per line, 16 at a time; prints
 # "<crate> <job> <http code>". With PUT_BODY set it writes markers instead.

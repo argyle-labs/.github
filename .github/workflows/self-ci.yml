@@ -132,6 +132,17 @@ jobs:
       - name: Self-test
         run: bash .github/actions/source-hash/test.sh
 
+  ci-pass-cache:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Self-test
+        run: bash .github/actions/ci-pass-cache/test.sh
+
   crate-hashes:
     runs-on: ubuntu-latest
     container: rust:1.95-slim-bookworm

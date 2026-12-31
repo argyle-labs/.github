@@ -211,6 +211,7 @@ runs:
       with:
         mode: record-batch
         job: ${{ steps.key.outputs.job }}
+        workflow-file: ${{ inputs.workflow-file }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.run.outputs.crates }}
         endpoint: ${{ inputs.sccache-endpoint }}

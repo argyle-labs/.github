@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Prints a JSON map crate -> sha256 of every input that can change that crate's
 # build or test result. Run from the workspace root. Env: IMAGE (CI image tag),
-# WORKFLOW_FILE (calling workflow path; GITHUB_WORKFLOW_REF when empty),
 # EXTRA_PATHS (lines of `crate: path [path...]`; `*` applies to every crate),
 # SLICES (lines of `path: jq-filter`, run with $crate over the committed file
 # and hashed into that crate alone).
 # Literal include!/include_str!/include_bytes!/include_dir!/sqlx::migrate!/
 # #[folder] targets outside a crate are added to it automatically. Any
-# unresolvable input (workflow file, path, crate, include) fails the run rather
+# unresolvable input (path, crate, include) fails the run rather
 # than hashing less.
 set -euo pipefail
 
@@ -38,21 +37,6 @@ closure=$(jq -c '
       ($seen + [$seen[] | $g[.][]?] | unique) as $next
       | if $next == $seen then $seen else reach($next) end;
     $g | with_entries(.value = (reach(.value) - [.key]))' <<< "$meta")
-
-
-workflow=${WORKFLOW_FILE:-}
-# GITHUB_WORKFLOW_REF is `owner/repo/<path>@<ref>`, <path> relative to the repo
-# root.
-if [ -z "$workflow" ] && [ -n "${GITHUB_WORKFLOW_REF:-}" ]; then
-  workflow=${GITHUB_WORKFLOW_REF#"${GITHUB_REPOSITORY:-}/"}
-  workflow=${workflow%%@*}
-fi
-workflow_blob=""
-[ -z "$workflow" ] || workflow_blob=$(git ls-files -s -- ":(top)$workflow")
-if [ -z "$workflow_blob" ]; then
-  echo "::error title=crate-hashes::calling workflow file '$workflow' not tracked (workflow-file / GITHUB_WORKFLOW_REF)" >&2
-  exit 1
-fi
 
 # The shared Rust CI job actions and every action they reach. Build and test
 # read one set of hashes, so this list is fixed rather than per caller.
@@ -280,7 +264,6 @@ done < <(git grep -lE "(^|[^A-Za-z0-9_])${embed_macro_re#\\b}|#\\[folder" -- '*.
 common=$(
   {
     echo "image=${IMAGE:-}"
-    echo "workflow=$workflow_blob"
     echo "actions=$actions"
     rustc -vV 2>/dev/null || true
     git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml \
