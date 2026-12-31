@@ -63,6 +63,22 @@ jobs:
     runs-on: ci
     steps:
       - uses: argyle-labs/.github/.github/actions/job-rust-coverage@main
+  reuse:
+    uses: argyle-labs/.github/.github/workflows/reuse.yml@main
+  own:
+    runs-on: ci
+    steps:
+      - uses: ./.github/actions/job-rust-test
+T
+mkdir -p .github/actions/job-rust-test
+echo 'runs: {using: composite, steps: []}' > .github/actions/job-rust-test/action.yml
+cat > "$work/gh/workflows/reuse.yml" <<'T'
+on: workflow_call
+jobs:
+  inner:
+    runs-on: ci
+    steps:
+      - uses: argyle-labs/.github/.github/actions/job-rust-lint@main
 T
 
 export PATH="$work/bin:$PATH" URL_LOG="$work/urls" GITHUB_OUTPUT="$work/out" WORKFLOW_FILE=.github/workflows/ci.yml
@@ -142,6 +158,38 @@ action 'a job action test.sh' job-rust-test/test.sh ''
 action 'the test job action' job-rust-test/action.yml 'test-nocov:a test-nocov:b '
 action 'the build job action' job-rust-build/action.yml 'build-nocov:a build-nocov:b test-nocov:a test-nocov:b '
 action 'an unrelated action' deps-image/action.yml ''
+action 'a script the build action reaches through an actions dir variable' plugin-toolkit-latest/update.sh "$all"
+suffix() {
+  : > "$GITHUB_OUTPUT"
+  JOB=k ALSO='' JOB_ID=$1 "$here/job-suffixes.sh"
+  sed -n 's/^suffixes=//p' "$GITHUB_OUTPUT"
+}
+changes() {
+  local before
+  before=$(suffix "$2")
+  echo "${4:-# changed}" >> "$3"
+  if [ "$before" != "$(suffix "$2")" ]; then
+    echo "ok: $1 moves the $2 job"
+  else
+    echo "FAIL: $1 left the $2 job key unchanged" >&2
+    fail=1
+  fi
+}
+keeps() {
+  local before
+  before=$(suffix "$2")
+  echo "# changed" >> "$3"
+  if [ "$before" = "$(suffix "$2")" ]; then
+    echo "ok: $1 keeps the $2 job"
+  else
+    echo "FAIL: $1 moved the $2 job key" >&2
+    fail=1
+  fi
+}
+changes 'the reusable workflow' reuse "$work/gh/workflows/reuse.yml" 'env: {X: y}'
+changes 'an action the reusable workflow calls' reuse "$work/gh/actions/job-rust-lint/action.yml"
+changes "the caller's own action" own .github/actions/job-rust-test/action.yml
+keeps 'the shared action of the same name' own "$work/gh/actions/job-rust-test/action.yml"
 before=$(keys)
 hashes='{"a":"aa2","b":"bbb"}'
 moved 'a crate source change' 'build-nocov:a lint-enforce:a test-nocov:a ' "$before" "$(keys)"
