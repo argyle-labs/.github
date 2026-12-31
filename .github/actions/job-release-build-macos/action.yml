@@ -46,15 +46,15 @@ runs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
-    - name: Export release version
+    - name: Write release version
+      uses: argyle-labs/.github/.github/actions/write-release-version@main
+      with:
+        version: ${{ steps.rel.outputs.version }}
+    - name: Add the target
       shell: bash
       env:
-        REL_VERSION: ${{ steps.rel.outputs.version }}
         TARGET: ${{ inputs.target }}
-      run: |
-        set -euo pipefail
-        echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
-        rustup target add "$TARGET" || true
+      run: rustup target add "$TARGET" || true
     - name: Build darwin binary natively (mint-cargo-slot)
       uses: argyle-labs/.github/.github/actions/mint-cargo-slot@main
       with:

@@ -431,13 +431,13 @@ jobs:
           path: .ci
           token: ${{ secrets.ORCA_FETCH_TOKEN }}
 
-      - name: Export release version
-        env:
-          REL_VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          echo "ORCA_RELEASE_VERSION=$REL_VERSION" >> "$GITHUB_ENV"
-          rustup target add aarch64-apple-darwin || true
+      - name: Write release version
+        uses: ./.ci/.github/actions/write-release-version
+        with:
+          version: ${{ needs.version.outputs.version }}
+
+      - name: Add the darwin target
+        run: rustup target add aarch64-apple-darwin || true
 
       # Persistent per-slot target dir keeps deps warm across releases; the slot
       # copies the binary back to target/<triple>/release/ for staging.
@@ -505,6 +505,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Fetch shared CI actions
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: argyle-labs/.github
+          path: .ci
+          token: ${{ secrets.ORCA_FETCH_TOKEN }}
+
+      - name: Write release version
+        uses: ./.ci/.github/actions/write-release-version
+        with:
+          version: ${{ needs.version.outputs.version }}
+
       - name: Fetch the darwin binary from build-macos
         uses: actions/download-artifact@v4
         with:
@@ -512,11 +524,8 @@ jobs:
           path: dist-release
 
       - name: Build .pkg from the staged darwin binary
-        env:
-          REL_VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          export ORCA_RELEASE_VERSION="$REL_VERSION"
           source scripts/release-lib.sh
           # build_os_packages consumes the staged binary at
           # dist-release/orca-<triple>; the artifact round-trip drops the +x bit

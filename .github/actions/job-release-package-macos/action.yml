@@ -39,11 +39,9 @@ runs:
     - name: Build .pkg (build_os_packages)
       shell: bash
       env:
-        REL_VERSION: ${{ steps.rel.outputs.version }}
         TARGET: ${{ inputs.target }}
       run: |
         set -euo pipefail
-        export ORCA_RELEASE_VERSION="$REL_VERSION"
         source scripts/release-lib.sh
         # build_os_packages runs the host binary; artifacts drop +x.
         chmod +x "dist-release/orca-${TARGET}"

@@ -43,7 +43,6 @@ jobs:
           features: ""
           force: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
           drop-cargo-config: 'false'
-          version-env: ORCA_RELEASE_VERSION
           doctests: 'false'
           size-check: 'false'
           sccache-endpoint: ${{ vars.SCCACHE_ENDPOINT }}

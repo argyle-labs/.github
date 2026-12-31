@@ -126,6 +126,7 @@ owner() {
 embed_macro_re='\b(include|include_str|include_bytes|include_dir|migrate)!\('
 embed_re='\b(include|include_str|include_bytes|include_dir|migrate)!\( *"[^"]+" *\)|#\[folder *= *"[^"]+"\]|\b(include|include_str|include_bytes|include_dir)!\( *(concat!\( *)?env!\( *"[^"]+"'
 source "$(dirname "$0")/../path-utils/normpath.sh"
+source "$(dirname "$0")/manifest-inputs.sh"
 idx() {
   local pre=${1%%"$2"*}
   if [ "$pre" = "$1" ]; then echo 0; else echo $((${#pre} + 1)); fi
@@ -283,7 +284,7 @@ common=$(
     echo "actions=$actions"
     rustc -vV 2>/dev/null || true
     git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml \
-      .config/nextest.toml clippy.toml .clippy.toml rustfmt.toml .rustfmt.toml
+      .config/nextest.toml clippy.toml .clippy.toml rustfmt.toml .rustfmt.toml | manifest_inputs
   } | sha256sum | cut -d' ' -f1
 )
 
@@ -314,7 +315,7 @@ while IFS=$'\t' read -r name dir; do
       git ls-files -s -- "$dir" ${excludes[@]+"${excludes[@]}"}
       extras=(${extra_all[@]+"${extra_all[@]}"} ${mine[@]+"${mine[@]}"})
       [ "${#extras[@]}" -eq 0 ] || git ls-files -s -- ${extras[@]+"${extras[@]}"}
-    } | sha256sum | cut -d' ' -f1
+    } | manifest_inputs | sha256sum | cut -d' ' -f1
   )
 done <<< "$members"
 for k in "${!extra[@]}"; do
