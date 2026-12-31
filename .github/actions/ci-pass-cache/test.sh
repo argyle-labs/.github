@@ -16,6 +16,8 @@ git init -q
 cat > .github/workflows/ci.yml <<'T'
 name: CI
 on: push
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ci
@@ -25,14 +27,20 @@ jobs:
       - uses: argyle-labs/.github/.github/actions/job-rust-build@main
         with:
           coverage: 'false'
+          slices: "a
+            # inside a string
+            b"
   test:
     needs: build
     runs-on: ci
+    env:
+      MSG: "a \"b\" c"
     strategy:
       matrix:
         partition: [1/2, 2/2]
     steps:
-      - uses: argyle-labs/.github/.github/actions/job-rust-test@main
+      - name: don't skip
+        uses: argyle-labs/.github/.github/actions/job-rust-test@main
         with:
           partition: ${{ matrix.partition }}
   lint:
@@ -42,7 +50,18 @@ jobs:
       - uses: argyle-labs/.github/.github/actions/job-rust-lint@main
       - run: |
           # kept: shell, not YAML
-          echo lint
+          echo "say \"hi\" # not a comment"
+          cat <<'X'
+          one
+
+          two
+          X
+  coverage:
+    needs:
+      - lint
+    runs-on: ci
+    steps:
+      - uses: argyle-labs/.github/.github/actions/job-rust-coverage@main
 T
 
 export PATH="$work/bin:$PATH" URL_LOG="$work/urls" GITHUB_OUTPUT="$work/out" WORKFLOW_FILE=.github/workflows/ci.yml
@@ -56,8 +75,9 @@ marker() {
 }
 keys() {
   : > "$URL_LOG"
-  marker build-nocov test-nocov@test build
-  marker test-nocov '' test
+  marker build-nocov "test-nocov@test+build test-nocov@coverage+build" build
+  marker test-nocov '' test+build
+  marker test-nocov '' coverage+build
   marker lint-enforce '' lint
   sort -u "$URL_LOG"
 }
@@ -79,18 +99,37 @@ edit() {
   moved "$1" "$3" "$before" "$(keys)"
 }
 
-if [ "$(python3 "$here/job-def.py" dependents "$WORKFLOW_FILE" build 'job-rust-(test|coverage)@')" = test ]; then
-  echo "ok: the test job of build is found"
-else
-  echo "FAIL: dependents of build is not test" >&2
-  fail=1
-fi
-edit 'a lint job edit' 's/echo lint/echo lint --strict/' 'lint-enforce:a lint-enforce:b '
+expect() {
+  if [ "$2" = "$3" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1: got '$2', want '$3'" >&2
+    fail=1
+  fi
+}
+expect 'test jobs of build, transitively' "$(python3 "$here/job-def.py" testers "$WORKFLOW_FILE" build | tr '\n' ' ')" 'coverage+build test+build '
+expect 'build job of coverage, transitively' "$(python3 "$here/job-def.py" test-key "$WORKFLOW_FILE" coverage)" 'coverage+build'
+expect 'build and test agree on the test key' "$(keys | grep -c '/test-nocov/crate/a/')" 2
+err=$(python3 "$here/job-def.py" testers "$WORKFLOW_FILE" coverage 2>&1 || true)
+expect 'no test job fails cleanly' "${err%% needs*}" '::error title=job-def::no job in .github/workflows/ci.yml'
+err=$(python3 "$here/job-def.py" hash .github/workflows/missing.yml build 2>&1 || true)
+expect 'a missing workflow fails cleanly' "$err" "::error title=job-def::workflow file '.github/workflows/missing.yml' does not exist"
+all='build-nocov:a build-nocov:b lint-enforce:a lint-enforce:b test-nocov:a test-nocov:b '
+edit 'a lint job edit' 's/echo "say/echo "shout/' 'lint-enforce:a lint-enforce:b '
 edit 'a test job edit' 's/partition: \[1\/2, 2\/2\]/partition: [1\/3, 2\/3, 3\/3]/' 'test-nocov:a test-nocov:b '
-edit 'a build job edit' 's/coverage: .false./coverage: "false"/' 'build-nocov:a build-nocov:b '
-edit 'comments and whitespace' 's/^jobs:\n/# top\n\njobs:\n  # the build\n/m; s/runs-on: ci\n/runs-on: ci   # runner\n\n/; s/needs: build/needs: build   /' ''
-edit 'a change outside jobs' 's/^name: CI/name: Continuous/m' ''
-edit 'a workflow-wide env change' 's/^on: push/on: push\nenv:\n  RUSTFLAGS: -Dwarnings/m' 'build-nocov:a build-nocov:b lint-enforce:a lint-enforce:b test-nocov:a test-nocov:b '
+edit 'a build job edit' 's/coverage: .false./coverage: "false"/' 'build-nocov:a build-nocov:b test-nocov:a test-nocov:b '
+edit 'full-line comments and trailing whitespace' 's/^jobs:\n/# top\njobs:   \n  # the build\n/m; s/runs-on: ci\n/runs-on: ci   \n    # runner\n/' ''
+edit 'a full-line comment after an apostrophe' 's/(- name: don.t skip\n)/\1        # after\n/' ''
+edit 'a trailing comment on a value line' 's/needs: build/needs: build # upstream/' 'test-nocov:a test-nocov:b '
+edit 'a full-line comment after an escaped quote' 's/(MSG: .*\n)/\1      # after\n/' ''
+edit 'an escaped quote in a value' 's/a \\"b/a \\"z/' 'test-nocov:a test-nocov:b '
+edit 'an escaped quote in a run line' 's/not a comment/still not a comment/' 'lint-enforce:a lint-enforce:b '
+edit 'a comment-like line in a multi-line string' 's/# inside a string/# inside the string/' 'build-nocov:a build-nocov:b test-nocov:a test-nocov:b '
+edit 'a heredoc blank line' 's/one\n\n/one\n/' 'lint-enforce:a lint-enforce:b '
+edit 'the workflow name' 's/^name: CI/name: Continuous/m' ''
+edit 'the on section' 's/^on: push/on: [push, pull_request]/m' "$all"
+edit 'the permissions section' 's/contents: read/contents: write/' "$all"
+edit 'a workflow-wide env change' 's/^on: (.*)\n/on: \1\nenv:\n  RUSTFLAGS: -Dwarnings\n/m' "$all"
 before=$(keys)
 hashes='{"a":"aa2","b":"bbb"}'
 moved 'a crate source change' 'build-nocov:a lint-enforce:a test-nocov:a ' "$before" "$(keys)"

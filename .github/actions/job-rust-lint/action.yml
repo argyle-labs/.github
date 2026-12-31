@@ -13,7 +13,7 @@ inputs:
     required: false
     default: "1.95.0"
   workflow-file:
-    description: 'Calling workflow file (repo-root relative); hashed into the source hash.'
+    description: 'Calling workflow file (repo-root relative). Pass markers are keyed by this job''s definition.'
     required: false
     default: .github/workflows/ci.yml
   ui:

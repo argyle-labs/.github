@@ -8,7 +8,9 @@ description: >
   `check-batch` / `record-batch` do the same per crate, at
   s3://<bucket>/ci-pass/<repo>/<job>/crate/<name>/<hash>, from crate-hashes.
   With `workflow-file` set, each marker's hash gains `-<sha256>` of the
-  normalised definition of the workflow job that records that kind.
+  definition of the workflow job(s) that record that kind plus every top-level
+  section but `jobs` and `name`, with full-line comments and trailing
+  whitespace dropped.
 
 inputs:
   mode:
@@ -18,11 +20,11 @@ inputs:
     description: 'Job kind the marker belongs to (e.g. `build`, `test`); `kind@job-id` keys it by another workflow job''s definition.'
     required: true
   workflow-file:
-    description: 'Calling workflow path relative to the repo root; empty keys markers by `hash` alone.'
+    description: 'Calling workflow path relative to the repo root. Set, each marker key gains `-<sha256>` of the recording job''s definition and the workflow''s shared sections; empty keys markers by `hash` alone.'
     required: false
     default: ""
   job-id:
-    description: 'Workflow job whose definition keys this job''s markers.'
+    description: 'Workflow job(s), `+`-joined, whose definitions key this job''s markers (default the running job).'
     required: false
     default: ""
   hash:
@@ -129,13 +131,13 @@ runs:
           exit 0
         fi
         case "$ENDPOINT" in *://*) base="$ENDPOINT" ;; *) base="http://$ENDPOINT" ;; esac
-        url() { echo "$base/$BUCKET/ci-pass/$GITHUB_REPOSITORY/$1/$HASH$(jq -r --arg k "$1" '.[$k]' <<< "$SUFFIXES")"; }
+        url() { jq -r --argjson i "$1" --arg b "$base/$BUCKET/ci-pass/$GITHUB_REPOSITORY" --arg h "$HASH" '.[$i] | "\($b)/\(.kind)/\($h)\(.sfx)"' <<< "$SUFFIXES"; }
         # shellcheck source=s3.sh
         . "$GITHUB_ACTION_PATH/s3.sh"
         body="${RUNNER_TEMP:-/tmp}/ci-pass-$JOB"
 
         if [ "$MODE" = record ]; then
-          code=$(s3 -o /dev/null -w '%{http_code}' -X PUT --data-binary "$GITHUB_SHA" "$(url "$JOB")") || code=err
+          code=$(s3 -o /dev/null -w '%{http_code}' -X PUT --data-binary "$GITHUB_SHA" "$(url 0)") || code=err
           if [ "$code" = 200 ]; then
             echo "recorded $JOB pass for $HASH"
           else
@@ -150,10 +152,11 @@ runs:
         fi
         lookup() {
           sha=""
-          for j in $JOB $ALSO; do
-            code=$(s3 -o "$body" -w '%{http_code}' "$(url "$j")") || code=err
+          for i in $(jq -r 'keys[]' <<< "$SUFFIXES"); do
+            j=$(jq -r --argjson i "$i" '.[$i].kind' <<< "$SUFFIXES")
+            code=$(s3 -o "$body" -w '%{http_code}' "$(url "$i")") || code=err
             case "$code" in
-              200) [ "$j" = "$JOB" ] && sha=$(head -c 64 "$body" | tr -cd '0-9a-f') ;;
+              200) [ "$i" = 0 ] && sha=$(head -c 64 "$body" | tr -cd '0-9a-f') ;;
               404) echo "no $j pass for $HASH"; return 1 ;;
               *) echo "::warning title=ci-pass cache error::$j lookup failed (HTTP $code); running in full"; return 2 ;;
             esac

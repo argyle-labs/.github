@@ -17,8 +17,12 @@ inputs:
     description: 'CI image reference (e.g. `ci-rust:1.95.0`).'
     required: false
     default: ""
+  job-id:
+    description: 'ci-pass-cache `job-id`: workflow job(s), `+`-joined, whose definitions key the markers.'
+    required: false
+    default: ""
   workflow-file:
-    description: 'Calling workflow file (repo-root relative).'
+    description: 'Calling workflow file (repo-root relative); keys each marker by its job''s definition.'
     required: false
     default: .github/workflows/ci.yml
   extra-paths:
@@ -82,6 +86,7 @@ runs:
         mode: check-batch
         job: ${{ inputs.job }}
         workflow-file: ${{ inputs.workflow-file }}
+        job-id: ${{ inputs.job-id }}
         also-require: ${{ inputs.also-require }}
         hashes: ${{ inputs.hashes || steps.src.outputs.hashes }}
         force: ${{ inputs.force }}

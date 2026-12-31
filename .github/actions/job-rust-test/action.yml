@@ -12,7 +12,7 @@ inputs:
     required: false
     default: "1.95.0"
   workflow-file:
-    description: 'Calling workflow file (repo-root relative); hashed into the source hash.'
+    description: 'Calling workflow file (repo-root relative). Pass markers are keyed by this job''s definition plus the one job-rust-build job it needs.'
     required: false
     default: .github/workflows/ci.yml
   ui:
@@ -92,7 +92,10 @@ runs:
       shell: bash
       env:
         PARTITION: ${{ inputs.partition }}
+        WORKFLOW_FILE: ${{ inputs.workflow-file }}
       run: |
+        id=$(python3 "$GITHUB_ACTION_PATH/../ci-pass-cache/job-def.py" test-key "$WORKFLOW_FILE" "$GITHUB_JOB")
+        echo "id=$id" >> "$GITHUB_OUTPUT"
         if [ -f crate-coverage ]; then
           coverage=$(tr -d '[:space:]' < crate-coverage)
         elif [ -f crate-hashes.json ]; then
@@ -120,6 +123,7 @@ runs:
       uses: argyle-labs/.github/.github/actions/crate-select@main
       with:
         job: ${{ steps.key.outputs.job }}
+        job-id: ${{ steps.key.outputs.id }}
         hashes: ${{ steps.buildhash.outputs.hashes }}
         image: ci-rust:${{ inputs.image-tag }}${{ steps.toolkit.outputs.versions && format(' {0}', steps.toolkit.outputs.versions) || '' }}
         workflow-file: ${{ inputs.workflow-file }}
@@ -238,6 +242,7 @@ runs:
       with:
         mode: record-batch
         job: ${{ steps.key.outputs.job }}
+        job-id: ${{ steps.key.outputs.id }}
         workflow-file: ${{ inputs.workflow-file }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.run.outputs.crates }}
@@ -279,6 +284,7 @@ runs:
       with:
         mode: record-batch
         job: ${{ steps.key.outputs.job }}
+        job-id: ${{ steps.key.outputs.id }}
         workflow-file: ${{ inputs.workflow-file }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.partial.outputs.crates }}

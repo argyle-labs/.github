@@ -29,11 +29,11 @@ fi
 case "$ENDPOINT" in *://*) base="$ENDPOINT" ;; *) base="http://$ENDPOINT" ;; esac
 # shellcheck source=s3.sh
 . "$(dirname "$0")/s3.sh"
-# One line per marker: "<crate> <job> <url>".
+# One line per marker of the first $1 suffixes: "<crate> <job> <url>".
 markers() {
-  jq -r --arg jobs "$1" --arg base "$base/$BUCKET/ci-pass/$GITHUB_REPOSITORY" --argjson h "$HASHES" --argjson s "$SUFFIXES" '
-    .[] as $c | ($jobs | split(" ") | map(select(. != "")))[] as $j
-    | "\($c) \($j) \($base)/\($j)/crate/\($c)/\($h[$c])\($s[$j])"' <<< "$2"
+  jq -r --argjson n "$1" --arg base "$base/$BUCKET/ci-pass/$GITHUB_REPOSITORY" --argjson h "$HASHES" --argjson s "$SUFFIXES" '
+    .[] as $c | $s[:$n][] as $j
+    | "\($c) \($j.kind) \($base)/\($j.kind)/crate/\($c)/\($h[$c])\($j.sfx)"' <<< "$2"
 }
 # Reads marker lines and runs one curl per line, 16 at a time; prints
 # "<crate> <job> <http code>". With PUT_BODY set it writes markers instead.
@@ -49,7 +49,7 @@ s3_each() {
 
 if [ "$MODE" = record-batch ]; then
   [ "$(jq length <<< "$CRATES")" -gt 0 ] || exit 0
-  results=$(markers "$JOB" "$CRATES" | PUT_BODY=$GITHUB_SHA s3_each)
+  results=$(markers 1 "$CRATES" | PUT_BODY=$GITHUB_SHA s3_each)
   echo "recorded $JOB passes for $(awk '$3 == 200' <<< "$results" | wc -l | tr -d ' ') crate(s)"
   failed=$(awk '$3 != 200 {printf "%s ", $1}' <<< "$results")
   [ -z "$failed" ] || echo "::warning title=ci-pass record failed::$JOB markers not written for: $failed"
@@ -61,8 +61,8 @@ if [ "$FORCE" = true ]; then
   emit "$all"
   exit 0
 fi
-expected=$(markers "$JOB $ALSO" "$all" | wc -l)
-results=$(markers "$JOB $ALSO" "$all" | s3_each)
+expected=$(markers "$(jq length <<< "$SUFFIXES")" "$all" | wc -l)
+results=$(markers "$(jq length <<< "$SUFFIXES")" "$all" | s3_each)
 if [ "$(grep -c . <<< "$results")" -ne "$expected" ] || awk '$3 != 200 && $3 != 404 {bad=1} END {exit !bad}' <<< "$results"; then
   echo "::warning title=ci-pass cache error::marker lookup failed; running every crate"
   emit "$all"

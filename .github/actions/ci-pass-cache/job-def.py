@@ -4,7 +4,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-BLOCK_SCALAR = re.compile(r":\s*[|>][-+0-9]*\s*$")
+BLOCK_SCALAR = re.compile(r"(:|^\s*-|\s-)\s*[|>][-+0-9]*\s*(#.*)?$")
+KEY = re.compile(r"""^\s*(?:-\s+)*(?:[^\s'"#][^:#]*?|"[^"]*"|'[^']*')\s*:(?:\s+|$)""")
+JOB_KEY = re.compile(r"""^\s*([^\s'"#][^:#]*?|"[^"]*"|'[^']*')\s*:\s*(#.*)?$""")
+TOP_KEY = re.compile(r"^([^\s#][^:]*?)\s*:")
+UNSHARED = ("jobs", "name")
+
+
+def fail(message):
+    sys.exit(f"::error title=job-def::{message}")
 
 
 def indent(line):
@@ -24,56 +32,75 @@ def strip_comment(line):
     return line.rstrip()
 
 
+def closes(text, quote):
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote == '"' and c == "\\":
+            i += 2
+            continue
+        if c == quote:
+            if quote == "'" and text[i + 1 : i + 2] == "'":
+                i += 2
+                continue
+            return i
+        i += 1
+    return None
+
+
+def opens_quote(line):
+    key = KEY.match(line)
+    value = line[key.end() :] if key else re.sub(r"^\s*(-\s+)*", "", line)
+    if not value or value[0] not in "'\"":
+        return None
+    return None if closes(value[1:], value[0]) is not None else value[0]
+
+
 def normalise(text):
     out = []
     scalar_at = None
+    quote = None
     for raw in text.splitlines():
         line = raw.rstrip()
-        if not line.strip():
+        if quote:
+            out.append(line)
+            if closes(line, quote) is not None:
+                quote = None
             continue
-        if scalar_at is not None and indent(line) > scalar_at:
+        if scalar_at is not None and (not line or indent(line) > scalar_at):
             out.append(line)
             continue
         scalar_at = None
-        line = strip_comment(line)
-        if not line.strip():
+        if line.lstrip().startswith("#"):
             continue
         if BLOCK_SCALAR.search(line):
             scalar_at = indent(line)
+        else:
+            quote = opens_quote(line)
         out.append(line)
     return out
 
 
-SHARED = ("env:", "defaults:")
-
-
-def shared(lines):
-    out = []
-    keep = False
+def sections(lines):
+    found = []
     for line in lines:
-        if indent(line) == 0:
-            keep = line.startswith(SHARED)
-        if keep:
-            out.append(line)
-    return out
+        top = TOP_KEY.match(line) if line and indent(line) == 0 else None
+        if top:
+            found.append([top.group(1).strip("'\""), []])
+        if found:
+            found[-1][1].append(line)
+    return found
 
 
 def jobs(lines):
     found = {}
+    body = next((b for name, b in sections(lines) if name == "jobs"), [])
+    child = next((indent(line) for line in body[1:] if line.strip()), None)
     current = None
-    child = None
-    in_jobs = False
-    for line in lines:
-        level = indent(line)
-        if level == 0:
-            in_jobs = line == "jobs:"
-            current = None
-            continue
-        if not in_jobs:
-            continue
-        child = level if child is None else child
-        if level == child and line.endswith(":"):
-            current = line.strip()[:-1].strip("'\"")
+    for line in body[1:]:
+        key = JOB_KEY.match(line) if line.strip() and indent(line) == child else None
+        if key:
+            current = key.group(1).strip("'\"")
             found[current] = []
         if current is not None:
             found[current].append(line)
@@ -84,14 +111,16 @@ def needs(body):
     names = []
     key_at = None
     for line in body[1:]:
-        text = line.strip()
+        text = strip_comment(line).strip()
         if key_at is not None:
+            if not text:
+                continue
             if indent(line) > key_at and text.startswith("- "):
                 names.append(text[2:].strip("'\" "))
                 continue
             key_at = None
         if text.startswith("needs:"):
-            value = text[len("needs:"):].strip()
+            value = text[len("needs:") :].strip()
             if value:
                 names += [n.strip("'\" ") for n in value.strip("[]").split(",")]
             else:
@@ -99,24 +128,55 @@ def needs(body):
     return names
 
 
+def reach(graph, start):
+    seen = set()
+    todo = list(graph.get(start, []))
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            todo += graph.get(name, [])
+    return seen
+
+
 def read(path):
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
-    return normalise((Path(top) / path).read_text())
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode != 0:
+        fail(f"not in a git checkout; cannot read workflow '{path}'")
+    file = Path(top.stdout.strip()) / path
+    if not path or not file.is_file():
+        fail(f"workflow file '{path}' does not exist")
+    return normalise(file.read_text())
+
+
+def matching(defs, names, pattern):
+    return sorted(n for n in names if n in defs and any(re.search(pattern, line) for line in defs[n]))
 
 
 def main(mode, workflow, job, *rest):
     lines = read(workflow)
     defs = jobs(lines)
+    graph = {name: needs(body) for name, body in defs.items()}
     if mode == "hash":
-        chosen = shared(lines) + defs[job] if job in defs else lines
+        ids = job.split("+")
+        if not all(i in defs for i in ids):
+            chosen = lines
+        else:
+            shared = [line for name, body in sections(lines) if name not in UNSHARED for line in body]
+            chosen = shared + [line for i in ids for line in [f"@{i}"] + defs[i]]
         print(hashlib.sha256("\n".join(chosen).encode()).hexdigest())
-    elif mode == "dependents":
-        pattern = re.compile(rest[0])
-        for name, body in defs.items():
-            if job in needs(body) and any(pattern.search(line) for line in body):
-                print(name)
+    elif mode == "testers":
+        found = matching(defs, [n for n in defs if job in reach(graph, n)], r"job-rust-(test|coverage)@")
+        if not found:
+            fail(f"no job in {workflow} needs {job} (directly or transitively) and runs job-rust-test or job-rust-coverage")
+        print("\n".join(f"{n}+{job}" for n in found))
+    elif mode == "test-key":
+        found = matching(defs, reach(graph, job), r"job-rust-build@")
+        if len(found) != 1:
+            fail(f"need exactly one job-rust-build job among the jobs {job} needs in {workflow}, found: {' '.join(found) or 'none'}")
+        print(f"{job}+{found[0]}")
     else:
-        sys.exit(f"unknown mode {mode}")
+        fail(f"unknown mode {mode}")
 
 
 if __name__ == "__main__":
