@@ -1,8 +1,9 @@
 name: Image build
 description: >
   Build a container image and push it as `<registry>/<name>:tree-<sha>`, keyed
-  by the commit's tree sha so plugin-release can retag it without rebuilding.
-  Skips the build when that tag already exists. Needs a host docker daemon
+  by the commit's tree sha so plugin-release can retag it without rebuilding,
+  or as `<registry>/<name>:<tag>` when `tag` is set. Skips the build when that
+  tag already exists. Needs a host docker daemon
   (not the ci-rust container) and a checkout.
 
 inputs:
@@ -17,6 +18,14 @@ inputs:
   name:
     description: 'Image name without registry, e.g. `argyle-labs/<repo>`; lowercased.'
     required: true
+  tag:
+    description: 'Image tag. Empty tags by the commit tree sha (`tree-<sha>`).'
+    required: false
+    default: ""
+  build-args:
+    description: 'buildx build args, one `KEY=value` per line.'
+    required: false
+    default: ""
   platforms:
     description: 'buildx platforms.'
     required: false
@@ -59,10 +68,11 @@ runs:
       env:
         REGISTRY: ${{ inputs.registry }}
         NAME: ${{ inputs.name }}
+        TAG: ${{ inputs.tag }}
       run: |
         set -euo pipefail
         repo="$REGISTRY/${NAME,,}"
-        ref="$repo:tree-$(git rev-parse 'HEAD^{tree}')"
+        ref="$repo:${TAG:-tree-$(git rev-parse 'HEAD^{tree}')}"
         echo "repo=$repo" >> "$GITHUB_OUTPUT"
         echo "ref=$ref" >> "$GITHUB_OUTPUT"
         if err=$(docker buildx imagetools inspect "$ref" 2>&1 >/dev/null); then
@@ -82,6 +92,7 @@ runs:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
         platforms: ${{ inputs.platforms }}
+        build-args: ${{ inputs.build-args }}
         push: true
         tags: ${{ steps.check.outputs.ref }}
         cache-from: type=registry,ref=${{ steps.check.outputs.repo }}:buildcache

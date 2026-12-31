@@ -1,7 +1,10 @@
 name: cargo target cache
 description: >
   Persistent CARGO_TARGET_DIR in orca disk guard's ci-cache slot layout,
-  <root>/target/<owner_repo>/<toolchain>-<triple>-<profile>/s<k>. The slot is
+  <root>/target/<owner_repo>/<toolchain>-<triple>-<profile>-lock<Cargo.lock cksum>/s<k>.
+  Free slots are tried in order: last used by this branch, then by the default
+  branch, then any. A slot with no build yet is seeded by copying the newest
+  slot of an earlier Cargo.lock (the default branch's first). The slot is
   flocked for the rest of the job, so up to `slots` concurrent jobs per key each
   get their own dir and the disk guard never prunes one in use. Before taking a
   slot, unlocked slots are pruned oldest first while the whole root holds more
@@ -52,8 +55,10 @@ runs:
         PROFILE: ${{ inputs.profile }}
         TRIPLE: ${{ inputs.triple }}
         SLOTS: ${{ inputs.slots }}
-        BUDGET_GB: ${{ inputs.budget-gb || env.CI_TARGET_CACHE_BUDGET_GB || '160' }}
+        BUDGET_GB: ${{ inputs.budget-gb }}
         CACHE_GID: ${{ inputs.cache-gid }}
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
       run: /bin/bash "$GITHUB_ACTION_PATH/run.sh"
     - name: Record source mtimes at job end
       if: ${{ steps.slot.outputs.dir != '' }}

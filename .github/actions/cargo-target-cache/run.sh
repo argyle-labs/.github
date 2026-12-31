@@ -3,6 +3,11 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(HOLD="${RUNNER_TEMP:?}" /bin/bash "$here/cache.sh")
 if [ -z "$dir" ]; then
+  if [ -n "${CI_PREBUILT_TARGET:-}" ] && [ -d "$CI_PREBUILT_TARGET" ] && [ -w "$CI_PREBUILT_TARGET" ]; then
+    echo "no persistent target dir; building on the prebuilt dependencies at $CI_PREBUILT_TARGET"
+    echo "CARGO_TARGET_DIR=$CI_PREBUILT_TARGET" >> "$GITHUB_ENV"
+    exit 0
+  fi
   echo "no persistent target dir; using the job's own target/"
   exit 0
 fi
