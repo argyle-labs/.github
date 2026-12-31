@@ -17,8 +17,12 @@ inputs:
     description: 'CI image reference (e.g. `ci-rust:1.95.0`).'
     required: false
     default: ""
+  job-id:
+    description: 'ci-pass-cache `job-id`: workflow job(s), `+`-joined, whose definitions key the markers.'
+    required: false
+    default: ""
   workflow-file:
-    description: 'Calling workflow file (repo-root relative).'
+    description: 'Calling workflow file (repo-root relative); keys each marker by its job''s definition.'
     required: false
     default: .github/workflows/ci.yml
   extra-paths:
@@ -73,7 +77,6 @@ runs:
       uses: argyle-labs/.github/.github/actions/crate-hashes@main
       with:
         image: ${{ inputs.image }}
-        workflow-file: ${{ inputs.workflow-file }}
         extra-paths: ${{ inputs.extra-paths }}
         slices: ${{ inputs.slices }}
     - name: Check pass cache
@@ -82,6 +85,8 @@ runs:
       with:
         mode: check-batch
         job: ${{ inputs.job }}
+        workflow-file: ${{ inputs.workflow-file }}
+        job-id: ${{ inputs.job-id }}
         also-require: ${{ inputs.also-require }}
         hashes: ${{ inputs.hashes || steps.src.outputs.hashes }}
         force: ${{ inputs.force }}

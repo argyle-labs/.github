@@ -13,7 +13,7 @@ inputs:
     required: false
     default: "1.95.0"
   workflow-file:
-    description: 'Calling workflow file (repo-root relative); hashed into the source hash.'
+    description: 'Calling workflow file (repo-root relative). Pass markers are keyed by this job''s definition.'
     required: false
     default: .github/workflows/ci.yml
   ui:
@@ -259,6 +259,7 @@ runs:
       with:
         mode: record-batch
         job: lint-${{ inputs.lock-check }}${{ inputs.leg && format('-{0}', inputs.leg) || '' }}${{ inputs.clippy == 'false' && inputs.leg != 'checks' && '-noclippy' || '' }}
+        workflow-file: ${{ inputs.workflow-file }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}

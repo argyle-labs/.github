@@ -16,7 +16,7 @@ inputs:
     required: false
     default: "1.95.0"
   workflow-file:
-    description: 'Calling workflow file (repo-root relative); hashed into the source hash.'
+    description: 'Calling workflow file (repo-root relative). Pass markers are keyed by this job''s definition; test markers by each test job that needs it plus this job.'
     required: false
     default: .github/workflows/ci.yml
   ui:
@@ -131,6 +131,8 @@ runs:
       env:
         N: ${{ inputs.test-partitions }}
         COVERAGE: ${{ inputs.coverage }}
+        RUN_TESTS: ${{ inputs.run-tests }}
+        WORKFLOW_FILE: ${{ inputs.workflow-file }}
       run: |
         case "$COVERAGE" in
           true) sfx="" ;;
@@ -138,14 +140,18 @@ runs:
           *) echo "::error title=coverage::'$COVERAGE' is not true or false"; exit 1 ;;
         esac
         echo "suffix=$sfx" >> "$GITHUB_OUTPUT"
+        found=$GITHUB_JOB
+        [ "$RUN_TESTS" = true ] || found=$(python3 "$GITHUB_ACTION_PATH/../ci-pass-cache/job-def.py" testers "$WORKFLOW_FILE" "$GITHUB_JOB")
+        mapfile -t testers <<< "$found"
         if [ -z "$N" ] || [ "$N" = 1 ]; then
-          echo "jobs=test$sfx" >> "$GITHUB_OUTPUT"
+          kinds=("test$sfx")
         elif [[ "$N" =~ ^[1-9][0-9]*$ ]]; then
-          echo "jobs=$(for k in $(seq 1 "$N"); do printf 'test-%s-of-%s%s ' "$k" "$N" "$sfx"; done)" >> "$GITHUB_OUTPUT"
+          mapfile -t kinds < <(for k in $(seq 1 "$N"); do echo "test-$k-of-$N$sfx"; done)
         else
           echo "::error title=test-partitions::'$N' is not a positive integer"
           exit 1
         fi
+        echo "jobs=$(for k in "${kinds[@]}"; do for t in "${testers[@]}"; do printf '%s@%s ' "$k" "$t"; done; done)" >> "$GITHUB_OUTPUT"
     - name: Select crates
       id: sel
       uses: argyle-labs/.github/.github/actions/crate-select@main
@@ -446,6 +452,7 @@ runs:
       with:
         mode: record-batch
         job: build${{ steps.shards.outputs.suffix }}
+        workflow-file: ${{ inputs.workflow-file }}
         hashes: ${{ steps.sel.outputs.hashes }}
         crates: ${{ steps.sel.outputs.missing }}
         endpoint: ${{ inputs.sccache-endpoint }}
