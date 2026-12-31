@@ -1,13 +1,17 @@
 #!/bin/bash
 set -euo pipefail
-. "$(dirname "$0")/../crate-hashes/manifest-inputs.sh"
-: "${NAME:?}" "${KEY_PATHS:?}" "${REGISTRY:?}"
+: "${NAME:?}" "${KEY_PATHS:?}" "${REGISTRY:?}" "${BASE:?}" "${FILE:?}" "${RECIPE_TARGET:?}"
 out=${GITHUB_OUTPUT:-/dev/null}
 read -r -a paths <<< "$KEY_PATHS"
 read -r -a suffixes <<< "${SUFFIXES:-}"
 [ "${#suffixes[@]}" -gt 0 ] || suffixes=("")
-key=lock-$(git ls-files -s -- "${paths[@]}" | manifest_inputs | { cat; printf '%s\n' "${EXTRA:-}"; } | sha256sum | cut -c1-32)
-echo "key=$key" >> "$out"
+base="$BASE@$(docker buildx imagetools inspect "$BASE" --format '{{.Manifest.Digest}}')"
+recipe=$(mktemp -d)
+trap 'rm -rf "$recipe"' EXIT
+docker buildx build --quiet -f "$FILE" --target "$RECIPE_TARGET" --build-arg "BASE=$base" \
+  --output "type=local,dest=$recipe" . >/dev/null
+key=lock-$({ cat "$recipe/recipe.json"; git ls-files -s -- "${paths[@]}"; printf '%s\n' "$base"; } | sha256sum | cut -c1-32)
+printf '%s\n' "key=$key" "base=$base" >> "$out"
 exists() { docker buildx imagetools inspect "$1" >/dev/null 2>&1; }
 missing=false images="" first=""
 for suffix in "${suffixes[@]}"; do

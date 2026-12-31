@@ -1,10 +1,10 @@
 name: Dependency image
 description: >
-  Keys a prebuilt-dependency image on the given paths with workspace member
-  versions stripped from every Cargo.lock / Cargo.toml (crate-hashes
-  strip_versions), so a version bump reuses the image, and reports whether
+  Keys a prebuilt-dependency image on the cargo-chef recipe (built from the
+  `recipe-target` stage of `file`), the given paths and the base image digest,
+  so member code and version changes reuse the image, and reports whether
   `<registry>/<name>:lock-<key>[-<suffix>]` exists yet, for each suffix.
-  Needs a checkout.
+  Needs a checkout and a host docker daemon.
 
 inputs:
   name:
@@ -14,14 +14,21 @@ inputs:
     description: 'Space-separated tag suffixes (`-<suffix>`), e.g. target triples. Empty checks the bare tag.'
     required: false
     default: ""
+  base:
+    description: 'Base image reference; keyed and returned pinned by digest.'
+    required: true
+  file:
+    description: 'Dockerfile with the recipe stage.'
+    required: false
+    default: .github/ci-deps/Dockerfile
+  recipe-target:
+    description: 'Stage whose output is `/recipe.json`.'
+    required: false
+    default: recipe-json
   paths:
-    description: 'Tracked paths the image is built from.'
+    description: 'Tracked paths besides the recipe the image is built from.'
     required: false
-    default: Cargo.lock Cargo.toml */Cargo.toml rust-toolchain.toml .cargo/config.toml .github/ci-deps
-  extra:
-    description: 'Extra key input, e.g. the base image.'
-    required: false
-    default: ""
+    default: rust-toolchain.toml .cargo/config.toml .github/ci-deps
   registry:
     required: false
     default: gitea.scottkey.me
@@ -37,6 +44,9 @@ outputs:
   key:
     description: '`lock-<key>`, without the suffix.'
     value: ${{ steps.pick.outputs.key }}
+  base:
+    description: 'The base image pinned by digest, to build with.'
+    value: ${{ steps.pick.outputs.base }}
   tag:
     description: '`lock-<key>[-<suffix>]` of the first suffix.'
     value: ${{ steps.pick.outputs.tag }}
@@ -73,6 +83,8 @@ runs:
         NAME: ${{ inputs.name }}
         SUFFIXES: ${{ inputs.suffixes }}
         KEY_PATHS: ${{ inputs.paths }}
-        EXTRA: ${{ inputs.extra }}
+        BASE: ${{ inputs.base }}
+        FILE: ${{ inputs.file }}
+        RECIPE_TARGET: ${{ inputs.recipe-target }}
         REGISTRY: ${{ inputs.registry }}
       run: /bin/bash "$GITHUB_ACTION_PATH/pick.sh"

@@ -100,11 +100,7 @@ runs:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
         platforms: ${{ inputs.platforms }}
-        extra-tags:
-    description: 'Space-separated tags also pushed with a successful build, e.g. a moving `seed` tag.'
-    required: false
-    default: ""
-  build-args: ${{ inputs.build-args }}
+        build-args: ${{ inputs.build-args }}
         push: true
         tags: ${{ steps.check.outputs.tags }}
         cache-from: type=registry,ref=${{ steps.check.outputs.repo }}:buildcache
