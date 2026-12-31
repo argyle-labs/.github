@@ -370,8 +370,10 @@ runs:
         REPO: ${{ github.repository }}
         PROFILE: ${{ inputs.target-cache-profile }}
         TRIPLE: ${{ inputs.target-cache-triple }}
-        BUDGET_GB: ${{ inputs.target-cache-budget-gb || env.CI_TARGET_CACHE_BUDGET_GB || '160' }}
+        BUDGET_GB: ${{ inputs.target-cache-budget-gb }}
         CACHE_GID: ${{ inputs.target-cache-gid }}
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
       run: /bin/bash "$GITHUB_ACTION_PATH/../cargo-target-cache/run.sh"
     - name: Record source mtimes at job end
       if: ${{ steps.target-slot.outputs.dir != '' }}

@@ -63,6 +63,48 @@ is 'oldest unlocked slot pruned over budget' "$(exists "$base/s0")" no
 is 'locked slot kept even when oldest' "$(exists "$held/blob")" yes
 is 'newer slot kept once under budget' "$(exists "$b/lib.rlib")" yes
 
+proot="$work/proot" pwd0=$PWD
+mkdir -p "$proot" "$work/repo"
+cd "$work/repo"
+pjob() {
+  local hold="$work/hold.$1"
+  mkdir -p "$hold"
+  ROOT=$proot REPO=org/app PROFILE=dev HOLD=$hold BUDGET_GB=100 BRANCH=$2 DEFAULT_BRANCH=main bash "$script" 2>"$work/err.$1"
+}
+release() { rm -rf "$work/hold.$1"; }
+echo one > Cargo.lock
+lbase="$proot/target/org_app/1.0.0-x86_64-unknown-linux-gnu-dev-lock$(cksum < Cargo.lock | awk '{print $1}')"
+is 'the key includes Cargo.lock' "$(pjob m1 main)" "$lbase/s0"
+is 'a concurrent branch job takes the next slot' "$(pjob f1 feat)" "$lbase/s1"
+echo main-build > "$lbase/s0/lib.rlib"
+: > "$lbase/s0/.src-mtimes"
+echo feat-build > "$lbase/s1/lib.rlib"
+: > "$lbase/s1/.src-mtimes"
+release m1; release f1
+sleep 3
+is 'a branch gets back the slot it used last' "$(pjob f2 feat)" "$lbase/s1"
+is 'a new branch falls back to the default branch slot' "$(pjob n1 newbranch)" "$lbase/s0"
+release f2; release n1
+sleep 3
+pjob m2 main >/dev/null
+release m2
+sleep 3
+echo two > Cargo.lock
+seeded=$(pjob s1 feat)
+case "$seeded" in "$proot"/target/org_app/1.0.0-x86_64-unknown-linux-gnu-dev-lock*/s0)
+  if [ "$seeded" != "$lbase/s0" ]; then echo "ok: a new Cargo.lock gets its own key"; else echo "FAIL: a new Cargo.lock reused the old key" >&2; fail=1; fi ;;
+  *) echo "FAIL: a new Cargo.lock slot: got '$seeded'" >&2; fail=1 ;;
+esac
+is 'a new key is seeded from the default branch build' "$(cat "$seeded/lib.rlib" 2>/dev/null)" main-build
+is 'the seeded slot belongs to its new branch' "$(cat "$seeded/.branch")" feat
+release s1
+mkdir -p "$work/prebuilt/debug"
+echo deps > "$work/prebuilt/debug/dep.rlib"
+mkdir -p "$work/hold.p1"
+fresh=$(ROOT=$proot REPO=org/fresh PROFILE=dev HOLD="$work/hold.p1" BUDGET_GB=100 CI_PREBUILT_TARGET="$work/prebuilt" bash "$script" 2>/dev/null)
+is 'a key with no build anywhere is seeded from the prebuilt dependencies' "$(cat "$fresh/debug/dep.rlib" 2>/dev/null)" deps
+cd "$pwd0"
+
 mtimes="$(dirname "$script")/mtimes.sh"
 mt() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 old=202001010000

@@ -111,6 +111,20 @@ echo paren > shared/paren.txt
 printf '%s\n' 'const S: (&str, &str) = (include_str!(' '  "../../shared/paren.txt"), "(");' 'const T: u8 = 0;' > d/src/lib.rs
 git add -A
 check d shared/paren.txt
+echo spec > shared/spec.json
+echo other > shared/other.txt
+printf '%s\n' 'const S: &str = include_str!("../../shared/spec.json");' > d/src/lib.rs
+git add -A
+check d shared/spec.json
+before=$(run | jq -r .d)
+echo changed >> shared/other.txt
+git add -A
+if [ "$before" = "$(run | jq -r .d)" ]; then
+  echo "ok: include_str! tracks its file, not its siblings"
+else
+  echo "FAIL: d hash moved for a sibling of its include_str! file" >&2
+  fail=1
+fi
 mkdir -p cfg
 printf '%s\n' '{"linux":{"a":{"l":{"x":1}},"b":{"l":{"y":1}}},"macos":{"a":{"l":{"x":2}}}}' > cfg/baseline.json
 git add -A

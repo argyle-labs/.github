@@ -7,7 +7,8 @@
 # Must stay bash 3.2 + BSD userland safe: macOS host runners run it.
 set -euo pipefail
 
-: "${REPO:?}" "${PROFILE:?}" "${HOLD:?}" "${BUDGET_GB:?}"
+BUDGET_GB=${BUDGET_GB:-${CI_TARGET_CACHE_BUDGET_GB:-160}}
+: "${REPO:?}" "${PROFILE:?}" "${HOLD:?}"
 slots=${SLOTS:-2}
 gid=${CACHE_GID:-}
 max_hold=${MAX_HOLD_SECS:-21600}
@@ -95,8 +96,13 @@ lvar="CARGO_TARGET_${tvar}_LINKER" rvar="CARGO_TARGET_${tvar}_RUSTFLAGS"
 flags="${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}${!lvar:-}${!rvar:-}${CARGO_PROFILE_DEV_DEBUG:-}${CARGO_PROFILE_TEST_DEBUG:-}"
 [ -z "$flags" ] || flags=-$(printf '%s\n' "${RUSTFLAGS:-}" "${CARGO_ENCODED_RUSTFLAGS:-}" "${!lvar:-}" "${!rvar:-}" \
   "${CARGO_PROFILE_DEV_DEBUG:-}" "${CARGO_PROFILE_TEST_DEBUG:-}" | cksum | awk '{print $1}')
-key=$(slug "$toolchain-$triple-$PROFILE$flags")
+prefix=$(slug "$toolchain-$triple-$PROFILE$flags")
+lock=""
+[ ! -f Cargo.lock ] || lock=-lock$(cksum < Cargo.lock | awk '{print $1}')
+key="$prefix$lock"
 base="$root/target/$scope/$key"
+branch=${BRANCH:-}
+default_branch=${DEFAULT_BRANCH:-main}
 
 if [ "${1:-}" = __prune ]; then
   prune
@@ -111,10 +117,46 @@ shared_file "$root/target/.prune.lock"
 waitlock "$root/target/.prune.lock" /bin/bash "$0" __prune >&2 \
   || echo "::warning title=cargo target cache::prune under $root failed; continuing" >&2
 
+rank() {
+  local last
+  last=$(cat "$base/s$1/.branch" 2>/dev/null || true)
+  if [ -n "$branch" ] && [ "$last" = "$branch" ]; then
+    echo 0
+  elif [ "$last" = "$default_branch" ]; then
+    echo 1
+  else
+    echo 2
+  fi
+}
+
+seed() {
+  local slot=$1 donor="" t newest=0 d prebuilt
+  [ ! -e "$slot/.src-mtimes" ] || return 0
+  for d in "$slot"/*; do
+    [ ! -e "$d" ] || return 0
+  done
+  for d in "$root/target/$scope/$prefix"*/s*; do
+    [ -d "$d" ] && [ -e "$d/.src-mtimes" ] || continue
+    case "$d" in "$base"/*) continue ;; esac
+    t=$(mtime "$d/.last-used" 2>/dev/null || echo 0)
+    [ "$(cat "$d/.branch" 2>/dev/null || true)" = "$default_branch" ] && t=$((t + 1000000000))
+    if [ "$t" -gt "$newest" ]; then newest=$t donor=$d; fi
+  done
+  if [ -z "$donor" ]; then
+    prebuilt=${CI_PREBUILT_TARGET:-}
+    [ -n "$prebuilt" ] && [ -d "$prebuilt" ] || return 0
+    cp -a "$prebuilt/." "$slot/" && echo "seeded from the prebuilt dependencies at $prebuilt" >&2
+    return 0
+  fi
+  if trylock "$donor/.lock" cp -a "$donor/." "$slot/"; then
+    echo "seeded from ${donor#"$root"/}" >&2
+  fi
+}
+
 ready="$HOLD/.cargo-target-cache.ready.$$"
 busy="$HOLD/.cargo-target-cache.busy.$$"
-k=0
-while [ "$k" -lt "$slots" ]; do
+order=$(k=0; while [ "$k" -lt "$slots" ]; do echo "$(rank "$k") $k"; k=$((k + 1)); done | sort -n -k1,1 -k2,2 | awk '{print $2}')
+for k in $order; do
   slot="$base/s$k"
   shared_dir "$slot"
   shared_file "$slot/.lock"
@@ -129,12 +171,13 @@ while [ "$k" -lt "$slots" ]; do
   done
   if [ -e "$ready" ]; then
     rm -f "$ready"
+    seed "$slot"
     touch "$slot/.last-used"
+    [ -z "$branch" ] || printf '%s\n' "$branch" > "$slot/.branch"
     echo "slot s$k of ${base#"$root"/}" >&2
     echo "$slot"
     exit 0
   fi
   echo "slot s$k busy" >&2
-  k=$((k + 1))
 done
 echo "::notice title=cargo target cache::all $slots slots of ${base#"$root"/} are in use; using the job's own target/" >&2

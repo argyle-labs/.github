@@ -109,7 +109,9 @@ done <<< "${SLICES:-}"
 # rust-embed #[folder] targets outside their crate's directory count as that
 # crate's extra paths. include!/include_str!/include_bytes! resolve against the
 # including file's dir; include_dir!, migrate! and #[folder] name a directory
-# relative to the crate root. env!("OUT_DIR") paths are build outputs and skipped.
+# relative to the crate root. include_str!/include_bytes! count the file alone;
+# include! counts its directory, since included source can reach its siblings.
+# env!("OUT_DIR") paths are build outputs and skipped.
 owner() {
   local best="" best_dir="" name dir
   while IFS=$'\t' read -r name dir; do
@@ -251,7 +253,7 @@ while IFS= read -r file; do
         echo "::error title=crate-hashes::$file embeds '$path' with an unresolvable variable; add an extra-paths entry instead" >&2
         exit 1
       fi
-      if $dir_arg; then
+      if $dir_arg || [[ "$arg" =~ ^include_(str|bytes)! ]]; then
         target=$(normpath "$base/$path")
       else
         target=$(normpath "$base/$(dirname "$path")")
