@@ -9,7 +9,11 @@ KEY = re.compile(r"""^\s*(?:-\s+)*(?:[^\s'"#][^:#]*?|"[^"]*"|'[^']*')\s*:(?:\s+|
 JOB_KEY = re.compile(r"""^\s*([^\s'"#][^:#]*?|"[^"]*"|'[^']*')\s*:\s*(#.*)?$""")
 TOP_KEY = re.compile(r"^([^\s#][^:]*?)\s*:")
 UNSHARED = ("jobs", "name")
-USES = re.compile(r"uses:\s*['\"]?[^\s'\"]*?\.github/actions/([A-Za-z0-9_-]+)")
+USES = (
+    ("action", re.compile(r"uses:\s*['\"]?argyle-labs/\.github/\.github/actions/([A-Za-z0-9_-]+)@")),
+    ("workflow", re.compile(r"uses:\s*['\"]?argyle-labs/\.github/\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)@")),
+    ("local", re.compile(r"uses:\s*['\"]?(\./[^\s'\"@]+)")),
+)
 
 
 def fail(message):
@@ -168,7 +172,8 @@ def main(mode, workflow, job, *rest):
         if mode == "hash":
             print(hashlib.sha256("\n".join(chosen).encode()).hexdigest())
         else:
-            print("\n".join(sorted({m for line in chosen for m in USES.findall(strip_comment(line))})))
+            found = {f"{kind} {m}" for line in chosen for kind, pattern in USES for m in pattern.findall(strip_comment(line))}
+            print("\n".join(sorted(found)))
     elif mode == "testers":
         found = matching(defs, [n for n in defs if job in reach(graph, n)], r"job-rust-(test|coverage)@")
         if not found:
