@@ -10,7 +10,8 @@ description: >
   With `workflow-file` set, each marker's hash gains `-<sha256>` of the
   definition of the workflow job(s) that record that kind plus every top-level
   section but `jobs` and `name`, with full-line comments and trailing
-  whitespace dropped.
+  whitespace dropped, and of the shared actions those jobs' `uses:` steps
+  reach (docs and tests skipped).
 
 inputs:
   mode:

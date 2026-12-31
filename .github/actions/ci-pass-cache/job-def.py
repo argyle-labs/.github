@@ -9,6 +9,7 @@ KEY = re.compile(r"""^\s*(?:-\s+)*(?:[^\s'"#][^:#]*?|"[^"]*"|'[^']*')\s*:(?:\s+|
 JOB_KEY = re.compile(r"""^\s*([^\s'"#][^:#]*?|"[^"]*"|'[^']*')\s*:\s*(#.*)?$""")
 TOP_KEY = re.compile(r"^([^\s#][^:]*?)\s*:")
 UNSHARED = ("jobs", "name")
+USES = re.compile(r"uses:\s*['\"]?[^\s'\"]*?\.github/actions/([A-Za-z0-9_-]+)")
 
 
 def fail(message):
@@ -157,14 +158,17 @@ def main(mode, workflow, job, *rest):
     lines = read(workflow)
     defs = jobs(lines)
     graph = {name: needs(body) for name, body in defs.items()}
-    if mode == "hash":
+    if mode in ("hash", "uses"):
         ids = job.split("+")
         if not all(i in defs for i in ids):
             chosen = lines
         else:
             shared = [line for name, body in sections(lines) if name not in UNSHARED for line in body]
             chosen = shared + [line for i in ids for line in [f"@{i}"] + defs[i]]
-        print(hashlib.sha256("\n".join(chosen).encode()).hexdigest())
+        if mode == "hash":
+            print(hashlib.sha256("\n".join(chosen).encode()).hexdigest())
+        else:
+            print("\n".join(sorted({m for line in chosen for m in USES.findall(strip_comment(line))})))
     elif mode == "testers":
         found = matching(defs, [n for n in defs if job in reach(graph, n)], r"job-rust-(test|coverage)@")
         if not found:

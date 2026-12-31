@@ -38,12 +38,6 @@ closure=$(jq -c '
       | if $next == $seen then $seen else reach($next) end;
     $g | with_entries(.value = (reach(.value) - [.key]))' <<< "$meta")
 
-# The shared Rust CI job actions and every action they reach. Build and test
-# read one set of hashes, so this list is fixed rather than per caller.
-# shellcheck source=/dev/null
-source "$(dirname "$0")/../path-utils/actions-hash.sh"
-actions=$(actions_hash "$(dirname "$0")/../.." job-rust-build job-rust-test job-rust-coverage job-rust-lint crate-select)
-
 declare -A extra
 extra_all=()
 while IFS= read -r line; do
@@ -264,7 +258,6 @@ done < <(git grep -lE "(^|[^A-Za-z0-9_])${embed_macro_re#\\b}|#\\[folder" -- '*.
 common=$(
   {
     echo "image=${IMAGE:-}"
-    echo "actions=$actions"
     rustc -vV 2>/dev/null || true
     git ls-files -s -- Cargo.lock Cargo.toml ':(glob)rust-toolchain*' .cargo/config.toml \
       .config/nextest.toml clippy.toml .clippy.toml rustfmt.toml .rustfmt.toml | manifest_inputs
