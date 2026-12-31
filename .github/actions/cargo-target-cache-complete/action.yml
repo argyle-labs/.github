@@ -1,0 +1,25 @@
+name: cargo target cache complete
+description: >
+  After a successful build: writes `<slot>/.complete` with the slot key
+  (cargo-target-cache), so the next job in the slot counts as warm, then fails
+  when a warm cache still compiled registry crates (warns for musl targets and
+  when CARGO_TARGET_CACHE_ENFORCE is not 'true').
+
+inputs:
+  log:
+    description: 'Captured cargo output.'
+    required: true
+  target:
+    description: 'Rust target triple of the build.'
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Registry crates compiled
+      shell: bash
+      env:
+        LOG: ${{ inputs.log }}
+        TARGET: ${{ inputs.target }}
+      run: /bin/bash "$GITHUB_ACTION_PATH/complete.sh" "$LOG" "$TARGET"

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script="$(cd "$(dirname "$0")" && pwd)/cache.sh"
+here="$(cd "$(dirname "$0")" && pwd)"
+script="$here/cache.sh"
+. "$here/../../lib/test-helpers.sh"
 work=$(mktemp -d)
 root="$work/root"
 mkdir -p "$root" "$work/bin"
@@ -12,18 +14,20 @@ case "$1" in
   -vV) echo "host: x86_64-unknown-linux-gnu" ;;
 esac
 RUSTC
-chmod +x "$work/bin/rustc"
+cat > "$work/bin/cp" <<'CP'
+#!/bin/sh
+/bin/cp "$@"
+[ -z "${CP_FAIL:-}" ] || exit 1
+CP
+chmod +x "$work/bin/rustc" "$work/bin/cp"
 export PATH="$work/bin:$PATH" HOLD_POLL_SECS=1
-fail=0
 trap 'rm -rf "$work"' EXIT
+cd "$work"
 
 job() {
   local hold="$work/hold.$1"
   mkdir -p "$hold"
   ROOT=$root REPO=org/app PROFILE=${2:-dev} HOLD=$hold BUDGET_GB=1 BUDGET_KB=${3:-1000000} bash "$script" 2>/dev/null
-}
-is() {
-  if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "FAIL: $1: want '$3', got '$2'" >&2; fail=1; fi
 }
 exists() { [ -e "$1" ] && echo yes || echo no; }
 
@@ -98,11 +102,74 @@ esac
 is 'a new key is seeded from the default branch build' "$(cat "$seeded/lib.rlib" 2>/dev/null)" main-build
 is 'the seeded slot belongs to its new branch' "$(cat "$seeded/.branch")" feat
 release s1
+git init -q
+member() { printf '[package]\nname = "app"\nversion = "%s"\n%s' "$1" "${2:-}" > Cargo.toml; git add Cargo.toml; }
+keyof() { local d; d=$(pjob "$@"); echo "${d%/s*}"; }
+lockfile 0.1.0 1.0.0 > Cargo.lock
+member 0.1.0
+v1=$(pjob v1 main)
+release v1
+sleep 3
+lockfile 0.2.0 1.0.0 > Cargo.lock
+member 0.2.0
+is 'a workspace version bump keeps the key' "$(pjob v2 main)" "$v1"
+release v2
+sleep 3
+lockfile 0.2.0 1.1.0 > Cargo.lock
+dep=$(keyof v3 main)
+is 'a dependency change gets a new key' "$([ "$dep" != "${v1%/s*}" ] && echo yes)" yes
+release v3
+is 'a profile env change gets a new key' "$([ "$(CARGO_PROFILE_RELEASE_LTO=fat keyof k1 main)" != "$dep" ] && echo yes)" yes
+is 'a feature change gets a new key' "$([ "$(RELEASE_FEATURES=extra keyof k2 main)" != "$dep" ] && echo yes)" yes
+member 0.2.0 '[profile.release]
+lto = true
+'
+is 'a manifest profile change gets a new key' "$([ "$(keyof k3 main)" != "$dep" ] && echo yes)" yes
+member 0.2.0
+mkdir -p .cargo
+printf '[env]\nX = "1"\n' > .cargo/config.toml
+git add .cargo/config.toml
+is 'a cargo config change gets a new key' "$([ "$(keyof k4 main)" != "$dep" ] && echo yes)" yes
+git rm -q --cached .cargo/config.toml
+rm -rf .cargo
+release k1; release k2; release k3; release k4
+echo held > "$v1/lib.rlib"
+sleep 1
+touch "$v1/.last-used"
+lockfile 0.2.0 1.2.0 > Cargo.lock
+warmed=$(pjob v4 main)
+is 'a dependency change is seeded from the newest slot of the same profile and triple' "$(cat "$warmed/lib.rlib" 2>/dev/null)" held
+is 'a donor-seeded slot is not warm' "$(exists "$work/hold.v4/.cargo-target-cache.warm")" no
+release v4
+sleep 3
+is 'a half-built slot keeps its build' "$(cat "$(pjob v5 main)/lib.rlib")" held
+is 'a half-built slot is not warm' "$(exists "$work/hold.v5/.cargo-target-cache.warm")" no
+release v5
+sleep 3
+k=${warmed%/s*}
+echo "${k##*/}" > "$warmed/.complete"
+pjob v6 main >/dev/null
+is 'a slot completed under the same key is warm' "$(exists "$work/hold.v6/.cargo-target-cache.warm")" yes
+is 'taking a slot clears its completion marker' "$(exists "$warmed/.complete")" no
+release v6
+sleep 3
+lockfile 0.2.0 1.3.0 > Cargo.lock
+failed=$(CP_FAIL=1 pjob v7 main)
+is 'a failed donor copy leaves the slot empty' "$(ls "$failed")" ''
+is 'a failed donor copy is not reported busy' "$(grep -c '^donor .* busy' "$work/err.v7" || true)" 0
+is 'a failed donor copy is reported' "$([ "$(grep -c 'copy from' "$work/err.v7")" -gt 0 ] && echo yes)" yes
+release v7
 mkdir -p "$work/prebuilt/debug"
 echo deps > "$work/prebuilt/debug/dep.rlib"
 mkdir -p "$work/hold.p1"
 fresh=$(ROOT=$proot REPO=org/fresh PROFILE=dev HOLD="$work/hold.p1" BUDGET_GB=100 CI_PREBUILT_TARGET="$work/prebuilt" bash "$script" 2>/dev/null)
 is 'a key with no build anywhere is seeded from the prebuilt dependencies' "$(cat "$fresh/debug/dep.rlib" 2>/dev/null)" deps
+is 'a prebuilt seed without a matching marker is not warm' "$(exists "$work/hold.p1/.cargo-target-cache.warm")" no
+echo img-key > "$work/prebuilt/.complete"
+mkdir -p "$work/hold.p2"
+ROOT=$proot REPO=org/fresh2 PROFILE=dev HOLD="$work/hold.p2" BUDGET_GB=100 CI_PREBUILT_TARGET="$work/prebuilt" \
+  CI_PREBUILT_KEY=img-key bash "$script" >/dev/null 2>&1
+is 'a prebuilt seed with a matching marker is warm' "$(exists "$work/hold.p2/.cargo-target-cache.warm")" yes
 cd "$pwd0"
 
 mtimes="$(dirname "$script")/mtimes.sh"

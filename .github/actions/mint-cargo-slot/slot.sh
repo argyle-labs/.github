@@ -14,6 +14,7 @@ SLOT_MIN_FREE_GB="${SLOT_MIN_FREE_GB:-15}"
 SLOT_JANITOR_DAYS="${SLOT_JANITOR_DAYS:-14}"
 SLOT_BUSY_RETRIES="${SLOT_BUSY_RETRIES:-5}"
 SLOT_BUSY_WAIT="${SLOT_BUSY_WAIT:-30}"
+SLOT_DIR="${SLOT_DIR:-}"
 
 # These become path components. set -f: unquoted $SLOT_BINS must not glob.
 set -f
@@ -68,13 +69,13 @@ self_heal_stale_dev_targets() {
 # Runs under lockf with the slot lock held; the kernel drops the lock if this
 # process dies, so there is no stale-lock state to clean up.
 inner() {
-  slot="$1"; k="$2"
+  slot="$1"; k="$2"; port="${3:-$((4300 + k))}"
   : > "$SLOT_WORK/acquired"
   touch "$slot/.last-used"
 
   cap_kb=$((SLOT_CAP_GB * 1048576))
   size_kb=$(du -sk "$slot" | awk '{print $1}')
-  if [ "$size_kb" -gt "$cap_kb" ]; then
+  if [ -z "$SLOT_DIR" ] && [ "$size_kb" -gt "$cap_kb" ]; then
     echo "slot s$k is $((size_kb / 1048576))G (cap ${SLOT_CAP_GB}G): pruning"
     # .lock stays: deleting it would let another job lock a new inode at the same path.
     find "$slot" -mindepth 1 -maxdepth 1 ! -name .lock ! -name .last-used -exec rm -rf {} +
@@ -99,7 +100,7 @@ inner() {
   export CARGO_TARGET_DIR="$slot" TARGET="$SLOT_TARGET" BINS="$SLOT_BINS"
   # Per-slot port keeps concurrent jobs and the operator's own server (default
   # port) apart; only this port is ever stopped.
-  export SCCACHE_SERVER_PORT=$((4300 + k))
+  export SCCACHE_SERVER_PORT="$port"
   use_sccache=false
   if [ "$SLOT_SCCACHE" = true ]; then
     if command -v sccache >/dev/null 2>&1; then
@@ -208,12 +209,20 @@ if [ "${1:-}" = __inner ]; then
   exit $?
 fi
 
-mkdir -p "$base"
-# Opts the slot cache in to orca's storage.quota / disk.cleanup ci-cache class.
-: > "$base/.orca-quota-ok"
 SLOT_WORK=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/mint-cargo-slot.XXXXXX")
 export SLOT_WORK
 trap 'rm -rf "$SLOT_WORK"' EXIT
+
+if [ -n "$SLOT_DIR" ]; then
+  k=${SLOT_DIR##*/s}
+  case "$k" in ''|*[!0-9]*) echo "::error::mint-cargo-slot: target-dir must be a cargo-target-cache slot (.../s<k>), got '$SLOT_DIR'"; exit 1 ;; esac
+  inner "$SLOT_DIR" "$k" $((4400 + $(printf '%s' "$SLOT_DIR" | cksum | awk '{print $1 % 500}')))
+  exit $?
+fi
+
+mkdir -p "$base"
+# Opts the slot cache in to orca's storage.quota / disk.cleanup ci-cache class.
+: > "$base/.orca-quota-ok"
 
 # Janitor: a slot is renamed away while its lock is held, so a job that
 # recreates the path gets a fresh dir and lock instead of racing the delete.

@@ -32,6 +32,10 @@ inputs:
     description: Per-slot size cap; a slot over it is emptied before building.
     required: false
     default: "4"
+  target-dir:
+    description: 'A slot already locked for the job (cargo-target-cache `dir`). Non-empty builds there instead of a mint slot; the cache budget, not cap-gb, bounds it.'
+    required: false
+    default: ""
   sccache:
     description: '"true" to run rustc through a per-slot sccache server (configured via SCCACHE_* env).'
     required: false
@@ -51,4 +55,5 @@ runs:
         SLOT_COUNT: ${{ inputs.slots }}
         SLOT_CAP_GB: ${{ inputs.cap-gb }}
         SLOT_SCCACHE: ${{ inputs.sccache }}
+        SLOT_DIR: ${{ inputs.target-dir }}
       run: /bin/bash "$GITHUB_ACTION_PATH/slot.sh"
