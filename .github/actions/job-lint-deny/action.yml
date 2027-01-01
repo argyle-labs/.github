@@ -1,7 +1,7 @@
 name: CI job — cargo-deny
 description: >
   The whole `lint (deny)` job: orca-rules installs orca's pinned cargo-deny,
-  orca's lint/deny-config.ts merges orca's lint/rules/deny.toml with the
+  orca's lint/deny-config.ts merges orca's .config/lint/deny.toml with the
   repo's .config/lint/deny.toml, and cargo deny checks advisories, licenses,
   sources and bans against the result.
 
@@ -29,5 +29,5 @@ runs:
       run: |
         set -euo pipefail
         config="$RUNNER_TEMP/deny.toml"
-        node --experimental-strip-types --no-warnings "$ORCA_ROOT/lint/deny-config.ts" "$ORCA_ROOT/lint/rules/deny.toml" .config/lint/deny.toml "$config"
+        node --experimental-strip-types --no-warnings "$ORCA_ROOT/lint/deny-config.ts" "$ORCA_ROOT/.config/lint/deny.toml" .config/lint/deny.toml "$config"
         cargo deny --manifest-path Cargo.toml --config "$config" check
