@@ -6,7 +6,7 @@ description: >
 
 inputs:
   token:
-    description: 'Gitea token with package scope and write on the repo (pass `secrets.CI_REGISTRY_TOKEN`).'
+    description: 'Gitea token with package scope and write on the repo (pass `secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN`).'
     required: true
   type:
     description: Gitea package type (cargo, container, generic, npm, ...).

@@ -80,6 +80,26 @@ on:
         required: false
         type: number
         default: 15
+    secrets:
+      CI_REGISTRY_TOKEN:
+        required: false
+      CI_REGISTRY_USER:
+        required: false
+      GH_TOKEN:
+        required: false
+      ORCA_FETCH_TOKEN:
+        required: false
+      ORCA_RELEASE_TOKEN:
+        required: false
+      PACKAGES_TOKEN:
+        description: Gitea package token. Empty = CI_REGISTRY_TOKEN.
+        required: false
+      PLUGIN_SIGNING_KEY:
+        required: false
+      SCCACHE_S3_ACCESS_KEY:
+        required: false
+      SCCACHE_S3_SECRET_KEY:
+        required: false
 
 jobs:
   version:
@@ -335,4 +355,5 @@ jobs:
           registry-http: ${{ vars.CI_REGISTRY_HTTP || 'false' }}
           registry-user: ${{ secrets.CI_REGISTRY_USER }}
           registry-token: ${{ secrets.CI_REGISTRY_TOKEN }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN }}
           github-token: ${{ secrets.GH_TOKEN }}

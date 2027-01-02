@@ -91,6 +91,10 @@ inputs:
     description: 'Pass `secrets.CI_REGISTRY_TOKEN`.'
     required: false
     default: ""
+  packages-token:
+    description: 'Gitea package token for link-packages (pass `secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN`). Empty = `registry-token`.'
+    required: false
+    default: ""
   github-token:
     description: 'Pass `secrets.GH_TOKEN` (ghcr.io mirror).'
     required: false
@@ -183,10 +187,10 @@ runs:
         echo "name=${n#*/}" >> "$GITHUB_OUTPUT"
 
     - name: Link image to repository (link-packages)
-      if: ${{ inputs.image-name != '' && inputs.registry-token != '' }}
+      if: ${{ inputs.image-name != '' && (inputs.packages-token || inputs.registry-token) != '' }}
       uses: argyle-labs/.github/.github/actions/link-packages@main
       with:
-        token: ${{ inputs.registry-token }}
+        token: ${{ inputs.packages-token || inputs.registry-token }}
         type: container
         owner: ${{ steps.img.outputs.owner }}
         names: ${{ steps.img.outputs.name }}

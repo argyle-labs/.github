@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: argyle-labs/${{ inputs.repo }}
-          token: ${{ secrets.CI_REGISTRY_TOKEN }}
+          token: ${{ secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN }}
           path: target-repo
           persist-credentials: false
       - name: Derive crate names
@@ -70,7 +70,7 @@ jobs:
           exit 1
       - uses: ./.github/actions/link-packages
         with:
-          token: ${{ secrets.CI_REGISTRY_TOKEN }}
+          token: ${{ secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN }}
           type: ${{ inputs.type }}
           names: ${{ steps.derive.outputs.names }}
           query: ${{ inputs.query }}

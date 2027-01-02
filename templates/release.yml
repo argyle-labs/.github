@@ -112,5 +112,5 @@ jobs:
         uses: argyle-labs/.github/.github/actions/job-release-crates@main
         with:
           tag: ${{ env.TAG }}
-          registry-token: ${{ secrets.CI_REGISTRY_TOKEN }}
+          registry-token: ${{ secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN }}
           prewarm-token: ${{ secrets.ORCA_RELEASE_TOKEN }}

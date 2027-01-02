@@ -88,4 +88,5 @@ jobs:
           registry-http: ${{ vars.CI_REGISTRY_HTTP || 'false' }}
           registry-user: ${{ secrets.CI_REGISTRY_USER }}
           registry-token: ${{ secrets.CI_REGISTRY_TOKEN }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN }}
           github-token: ${{ secrets.GH_TOKEN }}

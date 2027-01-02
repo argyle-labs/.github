@@ -10,7 +10,7 @@ inputs:
     description: 'Release tag (github.event.release.tag_name || inputs.version).'
     required: true
   registry-token:
-    description: 'Gitea cargo registry token (pass `secrets.CI_REGISTRY_TOKEN`).'
+    description: 'Gitea cargo registry token (pass `secrets.PACKAGES_TOKEN || secrets.CI_REGISTRY_TOKEN`).'
     required: true
   prewarm-token:
     description: 'Gitea token with write on argyle-labs/.github (pass `secrets.ORCA_RELEASE_TOKEN`). When set and this run published orca-plugin-toolkit, dispatches sccache-prewarm for that version.'

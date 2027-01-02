@@ -108,16 +108,9 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      CARGO_CHEF_VERSION: 0.1.73
-      CARGO_CHEF_SHA256: 893a5737c9de98e18a001476d9900f916565088201b2f589b69ae51853c40445
     steps:
       - name: Tools
-        run: |
-          apt-get -qq update && apt-get -qq install -y git curl nodejs >/dev/null
-          curl -fsSLo /tmp/cargo-chef.tgz "https://github.com/LukeMathWalker/cargo-chef/releases/download/v${CARGO_CHEF_VERSION}/cargo-chef-x86_64-unknown-linux-musl.tar.gz"
-          echo "$CARGO_CHEF_SHA256  /tmp/cargo-chef.tgz" | sha256sum -c --quiet -
-          tar -xzf /tmp/cargo-chef.tgz -C /usr/local/cargo/bin cargo-chef
+        run: apt-get -qq update && apt-get -qq install -y git nodejs python3 >/dev/null
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Self-test

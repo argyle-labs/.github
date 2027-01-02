@@ -279,7 +279,7 @@ An unsharded `test` deletes `nextest-archive` itself; shards leave it for `test-
 | `job-release-package` | `package` | `package-native` (deb/rpm/PKGBUILD/homebrew/plg), `checksums.sha256`, `install.sh` | | `artifact` |
 | `job-release-package-macos` | `package-macos-pkg` (macOS, `continue-on-error`) | `.pkg` | `target`, `version` | `artifact` |
 | `job-release-publish` | `publish` | asset allow-list + per-target check, `publish-gitea`, `mirror-github` | `version`…`mirror` from `version`, `targets`, `asset-profile`, `notes`, `release-token`, `github-token` | |
-| `job-release-crates` | `crates` (`ci-rust` container) | `scripts/publish-crates.sh` from the release tag; dispatches `sccache-prewarm` when it published `orca-plugin-toolkit` | `registry-token`, `prewarm-token` | |
+| `job-release-crates` | `crates` (`ci-rust` container) | `scripts/publish-crates.sh` from the release tag; dispatches `sccache-prewarm` when it published `orca-plugin-toolkit` | `registry-token` (`secrets.PACKAGES_TOKEN \|\| secrets.CI_REGISTRY_TOKEN`), `prewarm-token` | |
 
 `Cargo.toml` carries the real version. Release builds and `job-release-crates` run `write-release-version`, which writes the tag version into `Cargo.toml` (workspace version plus internal `=<version>` path-dep pins) and `Cargo.lock` when they differ, leaves them untouched when they already match, and exports `ORCA_BUILD_KIND=release` so build scripts mark the binary as a release rather than a dev build. `crate-hashes` strips `[package]` / `[workspace.package]` `version` keys, path-dep `version` pins and workspace-member `Cargo.lock` versions before hashing, so a version-only commit keeps every crate's hash and reuses its cached build, test and lint results.
 
@@ -323,7 +323,7 @@ Markers live at `s3://<sccache bucket>/ci-pass/<repo>/<job>/crate/<name>/<hash>-
 
 ### Container images: built on main, promoted by release
 
-A repo with a `Dockerfile` copies `templates/plugin-image.yml` to `.github/workflows/image.yml`; repos without one leave it out. That `Image` workflow runs on every push to `main` (and on `workflow_dispatch`), never on PRs. Its `image-build` step tags the image by the commit's tree sha, `<registry>/argyle-labs/<repo>:tree-<sha>` from `git rev-parse HEAD^{tree}`, with the name lowercased. If that tag already exists the build is skipped. Otherwise the image is built, pushed, and the registry build cache at `:buildcache` is written.
+A repo with a `Dockerfile` copies `templates/plugin-image.yml` to `.github/workflows/image.yml`; repos without one leave it out. That `Image` workflow runs on every push to `main` (and on `workflow_dispatch`), never on PRs. Its `image-build` step tags the image by the commit's tree sha, `<registry>/argyle-labs/<repo>:tree-<sha>` from `git rev-parse HEAD^{tree}`, with the name lowercased. If that tag already exists the build is skipped. Otherwise the image is built, pushed, and the registry build cache at `:buildcache` is written. Pass `build-cache: 'false'` to neither read nor write that cache.
 
 Release never builds an image. A caller passing `image_name` to `plugin-release.yml` gets a `Promote image` step in the `release` job. It runs only after every requested build job has passed, and before the release is published. `image-promote` polls for `:tree-<sha>` of the release commit for up to `image_wait_minutes` (default 15), so a release dispatched right after a merge waits for the `Image` run. It then retags registry-side with `docker buildx imagetools create`, so every platform is kept: `<version>`, plus `latest` for stable or `beta` for beta. If the image is still missing at the deadline, the release fails before anything is published. Both actions treat only a "not found" reply from `imagetools inspect` as missing. Any other error, such as auth or network, fails with its own message.
 
@@ -365,6 +365,34 @@ image:
 ```
 
 `registry-login` holds the shared Buildx setup (including the plain-HTTP buildkitd config) and the registry login that both image actions use. Pass `setup-buildx: 'false'` to log in to a second registry (ghcr.io) on top of an earlier login.
+
+Tokens: `CI_REGISTRY_USER` / `CI_REGISTRY_TOKEN` log in to the image registry (`vars.CI_REGISTRY`) and nothing else. Gitea's package API (cargo and npm publish, `link-packages`) takes `PACKAGES_TOKEN`, a Gitea token with package write and write on the repo; while that secret is unset, callers fall back to `CI_REGISTRY_TOKEN`. `cargo-publish.yml` is the exception: it publishes only with `CARGO_PUBLISH_TOKEN` and stops when that is unset.
+
+### Prebuilt dependency image: `deps-image`
+
+`deps-image` names an image of prebuilt third-party dependencies `lock-<key>` and reports whether it exists. The key covers the resolved third-party packages with their versions, sources and features (`cargo tree` over the workspace, all features and targets, without path packages), the root manifest's `[profile]`, `[patch]` and `[replace]` tables, the `paths` input's tracked blobs and the base image digest. Member code and member versions are not part of it.
+
+`deps-key.sh` takes one argument per narrower build the image serves, a whitespace-separated string of `cargo tree` selection arguments, and adds that selection's third-party packages and features (normal and build dependencies) to the key. Every build that fails on a compiled registry crate (`cargo-target-cache-complete`) needs one: the workspace section resolves all features, so on its own it misses a default-feature or internal dependency change that only moves an already-present crate or feature into that build. An internal dependency change that leaves every selection's third-party set unchanged keeps the key. Match the build command: one without `-p` unifies features across the default members, so its selection omits `-p` too.
+
+The caller's Dockerfile supplies the stage named by `key-target` (default `deps-key`), a scratch stage holding `/deps-key.txt`. `deps-image` builds it with build arg `BASE` and the named build context `deps-image-action`, which provides `deps-key.sh`; `BASE` needs cargo and Python 3.11 or newer. Seeding the cache mount from the base keeps crates the base already carries.
+
+```dockerfile
+ARG BASE
+FROM ${BASE} AS deps-key-base
+RUN mkdir -p /usr/local/cargo/registry
+
+FROM deps-key-base AS deps-key-build
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,from=deps-key-base,source=/usr/local/cargo/registry,target=/usr/local/cargo/registry \
+    --mount=type=bind,from=deps-image-action,target=/deps-image-action \
+    bash /deps-image-action/deps-key.sh \
+      "--target x86_64-unknown-linux-gnu" \
+      "--target x86_64-unknown-linux-musl" > /deps-key.txt
+
+FROM scratch AS deps-key
+COPY --from=deps-key-build /deps-key.txt /deps-key.txt
+```
 
 ### Adding a tool step
 
@@ -413,7 +441,7 @@ Common inputs: `working-directory` (default `.`) on every action; `artifacts` (l
 
 `name-suffix` keeps artifact names unique when a repo builds more than once per run; cargo-build and its cargo-test take the same suffix.
 
-Shared plumbing under `.github/actions/`: `rust-setup` and `cargo-target-cache` (above), `fetch-artifacts` (the `artifacts` handoff), `node-install` (`npm ci` with npm cache), `ci-summary` (phase timings, sccache stats), `source-hash`, `crate-hashes` and `ci-pass-cache` (the pass caches above), `registry-login`, `image-build` and `image-promote` (container images, above).
+Shared plumbing under `.github/actions/`: `rust-setup` and `cargo-target-cache` (above), `fetch-artifacts` (the `artifacts` handoff), `node-install` (`npm ci` with npm cache), `ci-summary` (phase timings, sccache stats), `source-hash`, `crate-hashes` and `ci-pass-cache` (the pass caches above), `registry-login`, `image-build`, `image-promote` and `deps-image` (container images, above).
 
 ### Gitea ⇄ GitHub sync: `mirror-sync.yml`
 
