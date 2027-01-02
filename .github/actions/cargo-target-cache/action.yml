@@ -13,7 +13,8 @@ description: >
   flocked for the rest of the job, so up to `slots` concurrent jobs per key each
   get their own dir and the disk guard never prunes one in use. Before taking a
   slot, unlocked slots are pruned oldest first while the whole root holds more
-  than `budget-gb`. Root is `/ci-target-cache` when mounted, else
+  than `budget-gb` or its disk has less than CI_TARGET_CACHE_MIN_FREE_GB (40)
+  free. Root is `/ci-target-cache` when mounted, else
   `~/Library/Caches/orca-ci` on macOS host runners, else a no-op. Skipped for
   fork PRs. Run after rust-setup; keeps its CARGO_INCREMENTAL=0, which sccache requires.
 
