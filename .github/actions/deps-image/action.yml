@@ -1,9 +1,14 @@
 name: Dependency image
 description: >
-  Keys a prebuilt-dependency image on the cargo-chef recipe (built from the
-  `recipe-target` stage of `file`), the given paths and the base image digest,
-  so member code and version changes reuse the image, and reports whether
-  `<registry>/<name>:lock-<key>[-<suffix>]` exists yet, for each suffix.
+  Keys a prebuilt-dependency image on the resolved third-party dependencies and
+  the root profile, patch and replace tables (`/deps-key.txt` from the
+  `key-target` stage of `file`), the given paths and the base image digest, so
+  member code and version changes reuse the image, as do internal dependency
+  changes that leave every keyed dependency graph unchanged, and reports whether `<registry>/<name>:lock-<key>[-<suffix>]` exists yet, for each
+  suffix. The stage is built with build arg `BASE` and build context
+  `deps-image-action`, which holds `deps-key.sh`. The stage passes
+  that script one `cargo tree` selection per narrower build the image serves,
+  e.g. `-p app --target <triple>`; README.md has the stage.
   Needs a checkout and a host docker daemon.
 
 inputs:
@@ -18,15 +23,15 @@ inputs:
     description: 'Base image reference; keyed and returned pinned by digest.'
     required: true
   file:
-    description: 'Dockerfile with the recipe stage.'
+    description: 'Dockerfile with the key stage.'
     required: false
     default: .github/ci-deps/Dockerfile
-  recipe-target:
-    description: 'Stage whose output is `/recipe.json`.'
+  key-target:
+    description: 'Stage whose output is `/deps-key.txt`.'
     required: false
-    default: recipe-json
+    default: deps-key
   paths:
-    description: 'Tracked paths besides the recipe the image is built from.'
+    description: 'Tracked paths besides the dependencies the image is built from.'
     required: false
     default: rust-toolchain.toml .cargo/config.toml .github/ci-deps
   registry:
@@ -85,6 +90,6 @@ runs:
         KEY_PATHS: ${{ inputs.paths }}
         BASE: ${{ inputs.base }}
         FILE: ${{ inputs.file }}
-        RECIPE_TARGET: ${{ inputs.recipe-target }}
+        KEY_TARGET: ${{ inputs.key-target }}
         REGISTRY: ${{ inputs.registry }}
       run: /bin/bash "$GITHUB_ACTION_PATH/pick.sh"

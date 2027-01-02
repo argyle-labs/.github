@@ -30,6 +30,10 @@ inputs:
     description: 'buildx build args, one `KEY=value` per line.'
     required: false
     default: ""
+  build-cache:
+    description: "'false' neither reads nor writes the registry build cache at `:buildcache`."
+    required: false
+    default: "true"
   platforms:
     description: 'buildx platforms.'
     required: false
@@ -103,8 +107,8 @@ runs:
         build-args: ${{ inputs.build-args }}
         push: true
         tags: ${{ steps.check.outputs.tags }}
-        cache-from: type=registry,ref=${{ steps.check.outputs.repo }}:buildcache
-        cache-to: type=registry,ref=${{ steps.check.outputs.repo }}:buildcache,mode=max
+        cache-from: ${{ inputs.build-cache == 'true' && format('type=registry,ref={0}:buildcache', steps.check.outputs.repo) || '' }}
+        cache-to: ${{ inputs.build-cache == 'true' && format('type=registry,ref={0}:buildcache,mode=max', steps.check.outputs.repo) || '' }}
 
     - name: Summary
       if: ${{ steps.check.outputs.exists != 'true' }}
