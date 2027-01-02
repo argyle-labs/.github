@@ -86,6 +86,7 @@ runs:
             *-x86_64-unknown-linux-gnu|*-x86_64-unknown-linux-musl) ;;
             *-aarch64-unknown-linux-gnu|*-aarch64-unknown-linux-musl) ;;
             *-aarch64-apple-darwin|*-x86_64-apple-darwin) ;;
+            orca-*_amd64.tar.zst) ;;
             *) echo "::error::unexpected release file $f"; bad=1; continue ;;
           esac
           if [ -e "release-assets/$name" ]; then
@@ -101,7 +102,7 @@ runs:
           case "$f" in
             */checksums.sha256) ;;
             *.sha256) [ -f "${f%.sha256}" ] || { echo "::error::orphan checksum $f"; bad=1; } ;;
-            *-linux-gnu|*-linux-musl|*-apple-darwin)
+            *-linux-gnu|*-linux-musl|*-apple-darwin|*.tar.zst)
               [ -f "$f.sha256" ] || { echo "::error::missing checksum for $f"; bad=1; } ;;
           esac
         done
@@ -117,7 +118,7 @@ runs:
           compgen -G 'release-assets/*.pkg' >/dev/null || echo "::warning::no macOS .pkg (best-effort leg)"
         fi
         [ "$bad" = 0 ] || exit 1
-        find release-assets -type f -name 'orca-*' ! -name '*.sha256' -exec chmod +x {} +
+        find release-assets -type f -name 'orca-*' ! -name '*.sha256' ! -name '*.tar.zst' -exec chmod +x {} +
         echo "── release-assets ──"; ls -la release-assets
     - name: Sign release binaries (minisign)
       shell: bash

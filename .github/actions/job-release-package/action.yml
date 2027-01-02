@@ -30,6 +30,7 @@ runs:
     - name: Collect built binaries
       uses: actions/download-artifact@v4
       with:
+        pattern: build-*
         path: staged
     - name: Stage binaries into dist-release
       shell: bash
