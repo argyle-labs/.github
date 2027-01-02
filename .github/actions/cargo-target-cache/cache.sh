@@ -8,6 +8,7 @@
 set -euo pipefail
 
 BUDGET_GB=${BUDGET_GB:-${CI_TARGET_CACHE_BUDGET_GB:-160}}
+MIN_FREE_GB=${MIN_FREE_GB:-${CI_TARGET_CACHE_MIN_FREE_GB:-40}}
 : "${REPO:?}" "${PROFILE:?}" "${HOLD:?}"
 slots=${SLOTS:-2}
 gid=${CACHE_GID:-}
@@ -27,7 +28,7 @@ if [ -z "$root" ]; then
 fi
 [ -d "$root" ] || exit 0
 
-for v in "$slots" "$BUDGET_GB" "$max_hold" "$poll" "${BUDGET_KB:-0}"; do
+for v in "$slots" "$BUDGET_GB" "$MIN_FREE_GB" "$max_hold" "$poll" "${BUDGET_KB:-0}"; do
   case "$v" in ''|*[!0-9]*) echo "::error::cargo-target-cache: expected a number, got '$v'" >&2; exit 1 ;; esac
 done
 case "$gid" in *[!0-9]*) echo "::error::cargo-target-cache: cache-gid must be numeric, got '$gid'" >&2; exit 1 ;; esac
@@ -65,26 +66,31 @@ shared_file() {
   fi
 }
 
+free_kb() {
+  df -Pk "$root/target" | awk 'NR == 2 {print $4}'
+}
+
 prune() {
-  local max_kb total n t d kb trash
+  local max_kb min_free_kb total n t d kb trash
   max_kb=${BUDGET_KB:-$((BUDGET_GB * 1048576))}
+  min_free_kb=$((MIN_FREE_GB * 1048576))
   find "$root/target" -mindepth 1 -maxdepth 1 -name '.trash.*' -exec rm -rf {} + 2>/dev/null || true
   total=$(du -sk "$root/target" | awk '{print $1}')
-  [ "$total" -gt "$max_kb" ] || return 0
+  [ "$total" -gt "$max_kb" ] || [ "$(free_kb)" -lt "$min_free_kb" ] || return 0
   n=0
   for d in "$root"/target/*/[0-9]*-*/s*; do
     [ -d "$d" ] || continue
     if [ -e "$d/.last-used" ]; then t=$(mtime "$d/.last-used"); else t=$(mtime "$d"); fi
     echo "$t $d"
   done | sort -n | while read -r t d; do
-    [ "$total" -gt "$max_kb" ] || break
+    [ "$total" -gt "$max_kb" ] || [ "$(free_kb)" -lt "$min_free_kb" ] || break
     kb=$(du -sk "$d" | awk '{print $1}')
     n=$((n + 1))
     trash="$root/target/.trash.$$.$n"
     if trylock "$d/.lock" mv "$d" "$trash" 2>/dev/null && [ -d "$trash" ]; then
       rm -rf "$trash"
       total=$((total - kb))
-      echo "pruned (cache over ${BUDGET_GB}G): ${d#"$root"/}" >&2
+      echo "pruned (cache over ${BUDGET_GB}G or under ${MIN_FREE_GB}G free): ${d#"$root"/}" >&2
     fi
   done
 }

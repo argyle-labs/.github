@@ -20,7 +20,7 @@ cat > "$work/bin/cp" <<'CP'
 [ -z "${CP_FAIL:-}" ] || exit 1
 CP
 chmod +x "$work/bin/rustc" "$work/bin/cp"
-export PATH="$work/bin:$PATH" HOLD_POLL_SECS=1
+export PATH="$work/bin:$PATH" HOLD_POLL_SECS=1 MIN_FREE_GB=0
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 
@@ -66,6 +66,29 @@ job g other 1000 >/dev/null
 is 'oldest unlocked slot pruned over budget' "$(exists "$base/s0")" no
 is 'locked slot kept even when oldest' "$(exists "$held/blob")" yes
 is 'newer slot kept once under budget' "$(exists "$b/lib.rlib")" yes
+
+froot="$work/froot" fbase="$work/froot/target/org_app/1.0.0-x86_64-unknown-linux-gnu-dev-lock1" df_bin="$work/df-bin"
+mkdir -p "$df_bin"
+cat > "$df_bin/df" <<'DF'
+#!/bin/bash
+free=1000
+[ -e "$FULL_WHILE" ] || free=99999999
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfs 1 1 %s 1%% /\n' "$free"
+DF
+chmod +x "$df_bin/df"
+low_disk() {
+  mkdir -p "$fbase/s0" "$fbase/s1" "$work/hold.$1"
+  touch -t 202001010000 "$fbase/s0/.last-used"
+  touch -t 202001020000 "$fbase/s1/.last-used"
+  FULL_WHILE=$2 PATH="$df_bin:$PATH" ROOT=$froot REPO=org/low PROFILE=dev HOLD="$work/hold.$1" \
+    BUDGET_GB=100 MIN_FREE_GB=40 bash "$script" >/dev/null 2>&1
+  rm -rf "$work/hold.$1"
+}
+low_disk low1 "$work/never-exists"
+is 'enough free space prunes nothing' "$(exists "$fbase/s0")$(exists "$fbase/s1")" yesyes
+low_disk low2 "$fbase/s0"
+is 'low free space prunes the oldest slot under budget' "$(exists "$fbase/s0")" no
+is 'pruning stops once enough space is free' "$(exists "$fbase/s1")" yes
 
 proot="$work/proot" pwd0=$PWD
 mkdir -p "$proot" "$work/repo"
